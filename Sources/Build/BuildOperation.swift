@@ -21,7 +21,6 @@ package import PackageModel
 public import SPMBuildCore
 import SPMLLBuild
 
-public import class Basics.AsyncProcess
 public import class TSCBasic.DiagnosticsEngine
 public import protocol TSCBasic.OutputByteStream
 
