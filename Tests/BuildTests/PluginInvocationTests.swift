@@ -830,7 +830,7 @@ final class PluginInvocationTests: XCTestCase {
                 XCTAssertEqual(delegate.compiledResult, result)
                 XCTAssertNil(delegate.cachedResult)
 
-                if try UserToolchain.default.supportsSerializedDiagnostics() {
+                if try await UserToolchain.default.supportsSerializedDiagnostics() {
                     // Check the serialized diagnostics. We should no longer have an error but now have a warning.
                     let diaFileContents = try localFileSystem.readFileContents(result.diagnosticsFile)
                     let diagnosticsSet = try SerializedDiagnostics(bytes: diaFileContents)
@@ -881,7 +881,7 @@ final class PluginInvocationTests: XCTestCase {
                 XCTAssertNil(delegate.compiledResult)
                 XCTAssertEqual(delegate.cachedResult, result)
 
-                if try UserToolchain.default.supportsSerializedDiagnostics() {
+                if try await UserToolchain.default.supportsSerializedDiagnostics() {
                     // Check that the diagnostics still have the same warning as before.
                     let diaFileContents = try localFileSystem.readFileContents(result.diagnosticsFile)
                     let diagnosticsSet = try SerializedDiagnostics(bytes: diaFileContents)

@@ -22,14 +22,14 @@ import struct TSCBasic.FileSystemError
 final class UniversalArchiverTests: XCTestCase {
     override func setUp() async throws {
         let zipAchiver = ZipArchiver(fileSystem: localFileSystem)
-        try XCTRequires(executable: zipAchiver.unzip)
-        try XCTRequires(executable: zipAchiver.zip)
+        try await XCTRequires(executable: zipAchiver.unzip)
+        try await XCTRequires(executable: zipAchiver.zip)
         #if os(FreeBSD)
-            try XCTRequires(executable: zipAchiver.tar)
+            try await XCTRequires(executable: zipAchiver.tar)
         #endif
 
         let tarAchiver = TarArchiver(fileSystem: localFileSystem)
-        try XCTRequires(executable: tarAchiver.tarCommand)
+        try await XCTRequires(executable: tarAchiver.tarCommand)
     }
 
     func testSuccess() async throws {

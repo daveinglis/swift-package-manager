@@ -586,7 +586,7 @@ final class SourceControlPackageContainerTests: XCTestCase {
             try packageRepo.tag(name: "1.0.0")
 
             // Rename the default branch to `main`.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "branch", "-m", "main")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "branch", "-m", "main")
 
             // Create a repository manager for it.
             let repoProvider = GitRepositoryProvider()

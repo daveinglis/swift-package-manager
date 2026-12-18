@@ -47,7 +47,7 @@ struct ModuleMapsTestCase {
             try makeDirectories(outdir)
             let triple = try UserToolchain.default.targetTriple
             let output = outdir.appending("libfoo\(triple.dynamicLibraryExtension)")
-            try await AsyncProcess.checkNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
+            try await runProcessCheckingNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
 
             var Xld = ["-L", outdir.pathString]
 
@@ -86,7 +86,7 @@ struct ModuleMapsTestCase {
                     configuration: configuration,
                     buildSystem: buildSystem,
                 ).appending("App")
-                let releaseout = try await AsyncProcess.checkNonZeroExit(
+                let releaseout = try await runProcessCheckingNonZeroExit(
                     args: executable.pathString
                 )
                 #expect(releaseout == "123\n")
@@ -125,7 +125,7 @@ struct ModuleMapsTestCase {
                     configuration: configuration,
                     buildSystem: buildSystem,
                 ).appending("packageA")
-                let out = try await AsyncProcess.checkNonZeroExit(
+                let out = try await runProcessCheckingNonZeroExit(
                     args: executable.pathString
                 )
                 #expect(out == """

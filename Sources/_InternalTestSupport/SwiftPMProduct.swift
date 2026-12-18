@@ -25,10 +25,107 @@ package struct NonZeroExitError: Error, CustomStringConvertible {
     package let terminationStatus: TerminationStatus
     /// The command that exited with a non-zero status: the SwiftPM executable and its arguments.
     package let command: [String]
+    package let stderr: String
+
+    package init(terminationStatus: TerminationStatus, command: [String], stderr: String = "") {
+        self.terminationStatus = terminationStatus
+        self.command = command
+        self.stderr = stderr
+    }
 
     package var description: String {
         "'\(self.command.joined(separator: " "))' exited with \(self.terminationStatus)"
     }
+}
+
+package struct ProcessOutput: Sendable {
+    package let stdout: [UInt8]
+    package let stderr: [UInt8]
+    package let terminationStatus: TerminationStatus
+
+    package var isSuccess: Bool {
+        self.terminationStatus.isSuccess
+    }
+
+    package func utf8Output() -> String {
+        String(decoding: self.stdout, as: Unicode.UTF8.self)
+    }
+
+    package func utf8stderrOutput() -> String {
+        String(decoding: self.stderr, as: Unicode.UTF8.self)
+    }
+}
+
+/// Runs a process to completion and returns its standard output, standard error, and termination status.
+package func runProcess(
+    arguments: [String],
+    environment: Basics.Environment? = nil,
+    workingDirectory: AbsolutePath? = nil
+) async throws -> ProcessOutput {
+    let executable: Subprocess.Executable =
+        arguments[0].contains("/") || arguments[0].contains("\\")
+        ? .path(FilePath(arguments[0]))
+        : .name(arguments[0])
+    let subprocessEnvironment: Subprocess.Environment = environment.map { env in
+        Subprocess.Environment.custom(
+            Dictionary(
+                env.removingKeysInvalidForSubprocess.compactMap { entry in
+                    Subprocess.Environment.Key(rawValue: entry.key.rawValue).map { ($0, entry.value) }
+                },
+                uniquingKeysWith: { _, last in last }
+            )
+        )
+    } ?? .inherit
+    let result = try await Subprocess.run(
+        executable,
+        arguments: Subprocess.Arguments(Array(arguments.dropFirst())),
+        environment: subprocessEnvironment,
+        workingDirectory: workingDirectory.map { FilePath($0.pathString) },
+        output: .bytes(limit: .max),
+        error: .bytes(limit: .max)
+    )
+    return ProcessOutput(
+        stdout: result.standardOutput,
+        stderr: result.standardError,
+        terminationStatus: result.terminationStatus
+    )
+}
+
+/// Runs a process to completion and returns its standard output, standard error, and termination status.
+package func runProcess(
+    args: String...,
+    environment: Basics.Environment? = nil,
+    workingDirectory: AbsolutePath? = nil
+) async throws -> ProcessOutput {
+    try await runProcess(arguments: args, environment: environment, workingDirectory: workingDirectory)
+}
+
+/// Runs a process to completion and returns its UTF-8 standard output, throwing `NonZeroExitError` if it exits with a non-zero status.
+@discardableResult
+package func runProcessCheckingNonZeroExit(
+    arguments: [String],
+    environment: Basics.Environment? = nil,
+    workingDirectory: AbsolutePath? = nil
+) async throws -> String {
+    let result = try await runProcess(arguments: arguments, environment: environment, workingDirectory: workingDirectory)
+    guard result.isSuccess else {
+        throw NonZeroExitError(
+            terminationStatus: result.terminationStatus,
+            command: arguments,
+            stderr: result.utf8stderrOutput()
+        )
+    }
+    return result.utf8Output()
+}
+
+/// Runs a process to completion and returns its UTF-8 standard output, throwing `NonZeroExitError` if it exits with a non-zero status.
+@discardableResult
+package func runProcessCheckingNonZeroExit(
+    args: String...,
+    environment: Basics.Environment? = nil,
+    workingDirectory: AbsolutePath? = nil
+) async throws -> String {
+    try await runProcessCheckingNonZeroExit(arguments: args, environment: environment, workingDirectory: workingDirectory)
 }
 
 // Fan out from invocation of SPM 'swift-*' commands can be quite large.  Limit the number of concurrent tasks to a fraction of total CPUs.

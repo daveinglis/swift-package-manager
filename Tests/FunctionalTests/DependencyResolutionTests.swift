@@ -54,7 +54,7 @@ struct DependencyResolutionTests {
                     buildSystem: buildSystem,
                 )
                 let executablePath = binPath.appending(components: "Foo")
-                let output = try await AsyncProcess.checkNonZeroExit(args: executablePath.pathString).withSwiftLineEnding
+                let output = try await runProcessCheckingNonZeroExit(args: executablePath.pathString).withSwiftLineEnding
                 #expect(output == "Foo\nBar\n")
             }
     }
@@ -106,7 +106,7 @@ struct DependencyResolutionTests {
                     buildSystem: buildSystem,
                 )
                 let executablePath = binPath.appending(components: "Foo")
-                let output = try await AsyncProcess.checkNonZeroExit(args: executablePath.pathString)
+                let output = try await runProcessCheckingNonZeroExit(args: executablePath.pathString)
                     .withSwiftLineEnding
                 #expect(output == "meiow Baz\n")
             }
@@ -186,7 +186,7 @@ struct DependencyResolutionTests {
                 )
                 let executablePath = binPath.appending(components: executableName("Dealer"))
                 expectFileExists(at: executablePath)
-                let output = try await AsyncProcess.checkNonZeroExit(args: executablePath.pathString)
+                let output = try await runProcessCheckingNonZeroExit(args: executablePath.pathString)
                     .withSwiftLineEnding
                 #expect(output == "♣︎K\n♣︎Q\n♣︎J\n♣︎10\n♣︎9\n♣︎8\n♣︎7\n♣︎6\n♣︎5\n♣︎4\n")
             }
@@ -243,8 +243,8 @@ struct DependencyResolutionTests {
                 // prepare the dependencies as git repos
                 for directory in ["Foo", "Bar", "BarMirror"] {
                     let path = prefix.appending(component: directory)
-                    _ = try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", path.pathString, "init")
-                    _ = try await AsyncProcess.checkNonZeroExit(
+                    _ = try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", path.pathString, "init")
+                    _ = try await runProcessCheckingNonZeroExit(
                         args: Git.tool,
                         "-C",
                         path.pathString,

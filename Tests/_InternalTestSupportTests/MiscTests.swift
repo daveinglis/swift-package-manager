@@ -416,7 +416,7 @@ struct CopyThenExecuteExecutableFileTests {
                 try copyFileAtomically(from: source, to: destination)
 
                 do {
-                    try await AsyncProcess.checkNonZeroExit(arguments: [destination.pathString])
+                    try await runProcessCheckingNonZeroExit(arguments: [destination.pathString])
                 } catch {
                     Issue.record("iteration \(i) did not exit with return code 0: \(error)")
                 }

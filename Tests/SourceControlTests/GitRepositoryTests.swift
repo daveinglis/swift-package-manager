@@ -19,7 +19,6 @@ import XCTest
 import struct TSCBasic.ByteString
 import struct TSCBasic.FileSystemError
 import func TSCBasic.makeDirectories
-import class Basics.AsyncProcess
 import Foundation
 
 import enum TSCUtility.Git
@@ -62,7 +61,7 @@ class GitRepositoryTests: XCTestCase {
         Git.environmentBlock = environment
 
         do {
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "lfs", "version",
                 environment: .init(Git.environmentBlock)
             )
@@ -77,11 +76,11 @@ class GitRepositoryTests: XCTestCase {
         tag: String = "1.0.0",
         binaryData: Data = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46])
     ) async throws -> Data {
-        try await AsyncProcess.checkNonZeroExit(
+        try await runProcessCheckingNonZeroExit(
             args: Git.tool, "-C", repositoryPath.pathString, "lfs", "install", "--local", "--force",
             environment: .init(Git.environmentBlock)
         )
-        try await AsyncProcess.checkNonZeroExit(
+        try await runProcessCheckingNonZeroExit(
             args: Git.tool, "-C", repositoryPath.pathString, "lfs", "track", "*.bin",
             environment: .init(Git.environmentBlock)
         )
@@ -190,7 +189,7 @@ class GitRepositoryTests: XCTestCase {
 
             let revision = try repository.resolveRevision(tag: tags.first ?? "<invalid>")
             // FIXME: It would be nice if we had a deterministic hash here...
-            let testRepoRevParsed = try await AsyncProcess.popen(args: Git.tool, "-C", testRepoPath.pathString, "rev-parse", "--verify", "1.2.3")
+            let testRepoRevParsed = try await runProcess(args: Git.tool, "-C", testRepoPath.pathString, "rev-parse", "--verify", "1.2.3")
                 .utf8Output()
                 .spm_chomp()
             XCTAssertEqual(revision.identifier, testRepoRevParsed)
@@ -200,7 +199,7 @@ class GitRepositoryTests: XCTestCase {
             }
 
             let main = try repository.resolveRevision(identifier: "main")
-            let mainRevParsed = try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "rev-parse", "--verify", "main")
+            let mainRevParsed = try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "rev-parse", "--verify", "main")
                 .spm_chomp()
             XCTAssertEqual(main.identifier, mainRevParsed)
 
@@ -249,9 +248,9 @@ class GitRepositoryTests: XCTestCase {
             // Unarchive the static test repository.
             let inputArchivePath = AbsolutePath(#file).parentDirectory.appending(components: "Inputs", "TestRepo.tgz")
 #if os(Windows)
-            try await AsyncProcess.checkNonZeroExit(args: "tar.exe", "-x", "-v", "-C", path.pathString, "-f", inputArchivePath.pathString)
+            try await runProcessCheckingNonZeroExit(args: "tar.exe", "-x", "-v", "-C", path.pathString, "-f", inputArchivePath.pathString)
 #else
-            try await AsyncProcess.checkNonZeroExit(args: "tar", "--no-same-owner", "-x", "-v", "-C", path.pathString, "-f", inputArchivePath.pathString)
+            try await runProcessCheckingNonZeroExit(args: "tar", "--no-same-owner", "-x", "-v", "-C", path.pathString, "-f", inputArchivePath.pathString)
 #endif
             let testRepoPath = path.appending("TestRepo")
 
@@ -311,7 +310,7 @@ class GitRepositoryTests: XCTestCase {
             let repositoryPath = path.appending("repo")
             try makeDirectories(repositoryPath)
             do {
-                try await AsyncProcess.checkNonZeroExit(
+                try await runProcessCheckingNonZeroExit(
                     args: Git.tool, "-C", repositoryPath.pathString, "init", "--object-format=sha256",
                     environment: .init(Git.environmentBlock)
                 )
@@ -335,10 +334,10 @@ class GitRepositoryTests: XCTestCase {
         }
     }
 
-    func testTreeNamesWithGitQuotePathSettings() throws {
+    func testTreeNamesWithGitQuotePathSettings() async throws {
         try XCTSkipOnWindows(because: "The file names in this test are not portable to Windows")
 
-        try testWithTemporaryDirectory { path in
+        try await testWithTemporaryDirectory { path in
             let names = [
                 "中文.swift", "日本語.txt", "café.md", "🧪.json", "مرحبا.txt",
                 "\"leading-quote.swift", "a\\b.swift",
@@ -357,7 +356,7 @@ class GitRepositoryTests: XCTestCase {
                 try repository.stageEverything()
                 try repository.commit(message: "Add special file names")
                 try repository.tag(name: "special-names")
-                try AsyncProcess.checkNonZeroExit(
+                try await runProcessCheckingNonZeroExit(
                     args: Git.tool, "-C", repositoryPath.pathString, "config", "core.quotepath", quotePath,
                     environment: .init(Git.environmentBlock)
                 )
@@ -377,9 +376,9 @@ class GitRepositoryTests: XCTestCase {
         }
     }
 
-    func testSubmoduleRead() throws {
+    func testSubmoduleRead() async throws {
         try XCTSkipOnWindows(because: "https://github.com/swiftlang/swift-package-manager/issues/8564", skipSelfHostedCI: true)
-        try testWithTemporaryDirectory { path in
+        try await testWithTemporaryDirectory { path in
             let testRepoPath = path.appending("test-repo")
             try makeDirectories(testRepoPath)
             initGitRepo(testRepoPath)
@@ -388,7 +387,7 @@ class GitRepositoryTests: XCTestCase {
             try makeDirectories(repoPath)
             initGitRepo(repoPath)
 
-            try AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "-C", repoPath.pathString, "submodule", "add", testRepoPath.pathString,
                 environment: .init(Git.environmentBlock)
             )
@@ -628,19 +627,19 @@ class GitRepositoryTests: XCTestCase {
             try makeDirectories(originPath)
             initGitRepo(originPath, tag: "1.0.0")
             let origin = GitRepository(path: originPath)
-            let defaultBranch = try origin.currentBranch()
+            let defaultBranch = try await origin.currentBranch()
 
             try localFileSystem.writeFileContents(originPath.appending("release.txt"), bytes: "release")
             try origin.stage(file: "release.txt")
             try origin.commit()
             try origin.tag(name: "1.1.0")
 
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", originPath.pathString, "checkout", "-b", "feature")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", originPath.pathString, "checkout", "-b", "feature")
             try localFileSystem.writeFileContents(originPath.appending("feature.txt"), bytes: "feature")
             try origin.stage(file: "feature.txt")
             try origin.commit()
             let featureTip = try await origin.getCurrentRevision()
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", originPath.pathString, "checkout", defaultBranch)
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", originPath.pathString, "checkout", defaultBranch)
 
             // Fetch into the cache as a bare mirror, exactly as SwiftPM does.
             let provider = GitRepositoryProvider()
@@ -663,9 +662,9 @@ class GitRepositoryTests: XCTestCase {
             // Upstream deletes the feature branch; the mirror prunes the ref and garbage
             // collects the now-unreachable tip commit. The working copy is left holding a
             // dangling refs/remotes/origin/feature that points at a missing object.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "update-ref", "-d", "refs/heads/feature")
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "reflog", "expire", "--all", "--expire=now")
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "gc", "--prune=now")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "update-ref", "-d", "refs/heads/feature")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "reflog", "expire", "--all", "--expire=now")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", mirrorPath.pathString, "gc", "--prune=now")
             XCTAssertFalse(workingCopy.exists(revision: featureTip), "test setup: feature tip should be unreachable")
 
             // Re-resolving to a different tag must still succeed. Previously this failed with
@@ -687,7 +686,7 @@ class GitRepositoryTests: XCTestCase {
 
             // Create a bare clone it somewhere because we want to later push into the repo.
             let testBareRepoPath = path.appending("test-repo-bare")
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "clone", "--bare", testRepoPath.pathString, testBareRepoPath.pathString)
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "clone", "--bare", testRepoPath.pathString, testBareRepoPath.pathString)
 
             // Clone it somewhere.
             let testClonePath = path.appending("clone")
@@ -735,12 +734,12 @@ class GitRepositoryTests: XCTestCase {
             // invocation without the override is rejected by `explicit`. Older git
             // versions that predate `safe.bareRepository` ignore the setting, in which
             // case the bug cannot be reproduced and the assertion below is skipped.
-            let unguarded = try await AsyncProcess.popen(
+            let unguarded = try await runProcess(
                 arguments: [Git.tool, "-C", bareRepoPath.pathString, "rev-parse", "--verify", "1.0.0^{commit}"],
                 environment: .init(Git.environmentBlock)
             )
             try XCTSkipUnless(
-                unguarded.exitStatus != .terminated(code: 0),
+                !unguarded.isSuccess,
                 "git does not honor safe.bareRepository here; cannot reproduce the bug"
             )
 
@@ -773,7 +772,7 @@ class GitRepositoryTests: XCTestCase {
             XCTAssert(try repo.remotes().isEmpty)
 
             // Add a remote via git cli.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "remote", "add", "origin", "../foo")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "remote", "add", "origin", "../foo")
             // Test if it was added.
             XCTAssertEqual(Dictionary(uniqueKeysWithValues: try repo.remotes().map { ($0.0, $0.1) }), ["origin": "../foo"])
             // Change remote.
@@ -834,13 +833,13 @@ class GitRepositoryTests: XCTestCase {
             // Check a non existent revision.
             XCTAssertFalse(repo.exists(revision: Revision(identifier: "nonExistent")))
             // Checkout a new branch using command line.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "checkout", "-b", "TestBranch1")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "checkout", "-b", "TestBranch1")
             XCTAssertTrue(repo.exists(revision: Revision(identifier: "TestBranch1")))
             let revAfterBranch1 = try await repo.getCurrentRevision()
             XCTAssertEqual(revAfterBranch1, currentRevision)
 
             // Make sure we're on the new branch right now.
-            XCTAssertEqual(try repo.currentBranch(), "TestBranch1")
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "TestBranch1")
 
             // Checkout new branch using our API.
             currentRevision = try await repo.getCurrentRevision()
@@ -848,7 +847,7 @@ class GitRepositoryTests: XCTestCase {
             XCTAssert(repo.exists(revision: Revision(identifier: "TestBranch2")))
             let revAfterBranch2 = try await repo.getCurrentRevision()
             XCTAssertEqual(revAfterBranch2, currentRevision)
-            XCTAssertEqual(try repo.currentBranch(), "TestBranch2")
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "TestBranch2")
         }
     }
 
@@ -878,9 +877,9 @@ class GitRepositoryTests: XCTestCase {
         }
     }
 
-    func testCheckoutRevision() throws {
+    func testCheckoutRevision() async throws {
         try XCTSkipOnWindows(because: "https://github.com/swiftlang/swift-package-manager/issues/8564", skipSelfHostedCI: true)
-        try testWithTemporaryDirectory { path in
+        try await testWithTemporaryDirectory { path in
             // Create a repo.
             let testRepoPath = path.appending("test-repo")
             try makeDirectories(testRepoPath)
@@ -894,26 +893,26 @@ class GitRepositoryTests: XCTestCase {
 
             try repo.checkout(revision: Revision(identifier: "main"))
             // Current branch must be main.
-            XCTAssertEqual(try repo.currentBranch(), "main")
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "main")
             // Create a new branch.
             try repo.checkout(newBranch: "TestBranch")
-            XCTAssertEqual(try repo.currentBranch(), "TestBranch")
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "TestBranch")
             // Create some random file.
             try createAndStageTestFile()
-            XCTAssert(repo.hasUncommittedChanges())
+            try await XCTAssertAsyncTrue(try await repo.hasUncommittedChanges())
             // Checkout current revision again, the test file should go away.
-            let currentRevision = try repo.getCurrentRevision()
+            let currentRevision = try await repo.getCurrentRevision()
             try repo.checkout(revision: currentRevision)
-            XCTAssertFalse(repo.hasUncommittedChanges())
+            try await XCTAssertAsyncFalse(try await repo.hasUncommittedChanges())
             // We should be on detached head.
-            XCTAssertEqual(try repo.currentBranch(), "HEAD")
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "HEAD")
 
             // Try again and checkout to a previous branch.
             try createAndStageTestFile()
-            XCTAssert(repo.hasUncommittedChanges())
+            try await XCTAssertAsyncTrue(try await repo.hasUncommittedChanges())
             try repo.checkout(revision: Revision(identifier: "TestBranch"))
-            XCTAssertFalse(repo.hasUncommittedChanges())
-            XCTAssertEqual(try repo.currentBranch(), "TestBranch")
+            try await XCTAssertAsyncFalse(try await repo.hasUncommittedChanges())
+            try await XCTAssertAsyncEqual(try await repo.currentBranch(), "TestBranch")
 
             do {
                 try repo.checkout(revision: Revision(identifier: "nonExistent"))
@@ -1001,7 +1000,7 @@ class GitRepositoryTests: XCTestCase {
 
             // Add submodule to foo and tag it as 1.0.1
             try foo.checkout(newBranch: "submodule")
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "-C", fooPath.pathString, "submodule", "add", barPath.pathString, "bar",
                 environment: .init(Git.environmentBlock)
             )
@@ -1023,7 +1022,7 @@ class GitRepositoryTests: XCTestCase {
             // Add something to bar.
             try localFileSystem.writeFileContents(barPath.appending("bar.txt"), bytes: "hello")
             // Add a submodule too to check for recursive submodules.
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "-C", barPath.pathString, "submodule", "add", bazPath.pathString, "baz",
                 environment: .init(Git.environmentBlock)
             )
@@ -1032,7 +1031,7 @@ class GitRepositoryTests: XCTestCase {
             try bar.commit()
 
             // Update the ref of bar in foo and tag as 1.0.2
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", fooPath.appending("bar").pathString, "pull")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", fooPath.appending("bar").pathString, "pull")
             try foo.stageEverything()
             try foo.commit()
             try foo.tag(name: "1.0.2")
@@ -1136,10 +1135,10 @@ class GitRepositoryTests: XCTestCase {
 
             // Create a `newMain` branch and remove `main`.
             try repo.checkout(newBranch: "newMain")
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "branch", "-D", "main")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "branch", "-D", "main")
 
             // Change the branch name to something non-existent.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "symbolic-ref", "HEAD", "refs/heads/_non_existent_branch_")
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", testRepoPath.pathString, "symbolic-ref", "HEAD", "refs/heads/_non_existent_branch_")
 
             // Clone it somewhere.
             let testClonePath = path.appending("clone")
@@ -1188,7 +1187,7 @@ class GitRepositoryTests: XCTestCase {
 
             initGitRepo(packageDir)
             // Set the remote.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote)
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote)
             XCTAssertTrue(try repositoryManager.isValidDirectory(packageDir))
 
             let customRemoteWithoutPathExtension = (customRemote as NSString).deletingPathExtension
@@ -1235,7 +1234,7 @@ class GitRepositoryTests: XCTestCase {
 
             initGitRepo(packageDir)
             // Set the remote.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote.pathString)
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote.pathString)
             XCTAssertTrue(try repositoryManager.isValidDirectory(packageDir))
 
             let customRemotePath = customRemote.pathString
@@ -1285,7 +1284,7 @@ class GitRepositoryTests: XCTestCase {
 
             initGitRepo(packageDir)
             // Set the remote.
-            try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote.absoluteString)
+            try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", packageDir.pathString, "remote", "add", "origin", customRemote.absoluteString)
             XCTAssertTrue(try repositoryManager.isValidDirectory(packageDir))
 
             XCTAssertTrue(try repositoryManager.isValidDirectory(packageDir, for: RepositorySpecifier(url: SourceControlURL(customRemote))))
@@ -1504,20 +1503,20 @@ class GitRepositoryTests: XCTestCase {
             let binaryData = try await self.createLFSRepository(at: lfsRepoPath)
 
             let bareClonePath = path.appending("bare-clone")
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "clone", "--mirror", lfsRepoPath.pathString, bareClonePath.pathString,
                 environment: .init(Git.environmentBlock)
             )
 
             let checkoutPath = path.appending("checkout")
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "clone", "--shared", "--no-checkout", bareClonePath.pathString, checkoutPath.pathString,
                 environment: .init(Git.environmentBlock)
             )
 
             var skipSmudgeEnvironment = Git.environmentBlock
             skipSmudgeEnvironment["GIT_LFS_SKIP_SMUDGE"] = "1"
-            try await AsyncProcess.checkNonZeroExit(
+            try await runProcessCheckingNonZeroExit(
                 args: Git.tool, "-C", checkoutPath.pathString, "checkout", "-f", "1.0.0",
                 environment: .init(skipSmudgeEnvironment)
             )

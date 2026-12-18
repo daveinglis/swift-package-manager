@@ -17,8 +17,6 @@ import _InternalTestSupport
 import SPMBuildCore
 import Testing
 
-import class Basics.AsyncProcess
-
 private func findWasmKit(sdkID: String) throws -> AbsolutePath? {
     let observability = ObservabilitySystem { _, _ in }
     let hostSDK = try SwiftSDK.hostSwiftSDK()
@@ -87,11 +85,11 @@ private struct WebAssemblyIntegrationTests {
             #expect(localFileSystem.exists(wasmBinary), "Expected .wasm binary at \(wasmBinary)")
 
             let wasmkitPath = try #require(try findWasmKit(sdkID: sdkID), "wasmkit not found in Swift SDK \(sdkID)")
-            let result = try await AsyncProcess.popen(
+            let result = try await runProcess(
                 arguments: [wasmkitPath.pathString, "run", wasmBinary.pathString]
             )
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "wasmkit exited with non-zero status")
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "wasmkit exited with non-zero status")
             #expect(stdout == "Hello from WebAssembly!", "Unexpected output: \(stdout)")
         }
     }
@@ -249,11 +247,11 @@ private struct WebAssemblyIntegrationTests {
             #expect(localFileSystem.exists(wasmBinary), "Expected .wasm binary at \(wasmBinary)")
 
             let wasmkitPath = try #require(try findWasmKit(sdkID: sdkID), "wasmkit not found in Swift SDK \(sdkID)")
-            let result = try await AsyncProcess.popen(
+            let result = try await runProcess(
                 arguments: [wasmkitPath.pathString, "run", wasmBinary.pathString]
             )
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "wasmkit exited with non-zero status")
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "wasmkit exited with non-zero status")
             let lines = stdout.split(separator: "\n").map(String.init)
             #expect(lines.contains("Executable flag: ONE"))
             #expect(lines.contains("Plugin tool flag: NONE"))
@@ -330,11 +328,11 @@ private struct WebAssemblyIntegrationTests {
                 #expect(localFileSystem.exists(wasmBinary), "Expected .wasm binary at \(wasmBinary)")
 
                 let wasmkitPath = try #require(try findWasmKit(sdkID: sdkID), "wasmkit not found in Swift SDK \(sdkID)")
-                let result = try await AsyncProcess.popen(
+                let result = try await runProcess(
                     arguments: [wasmkitPath.pathString, "run", wasmBinary.pathString]
                 )
-                let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-                #expect(result.exitStatus == .terminated(code: 0), "wasmkit exited with non-zero status")
+                let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+                #expect(result.isSuccess, "wasmkit exited with non-zero status")
                 #expect(stdout == "Hello from Greeter!", "Unexpected output: \(stdout)")
                 await reset()
             } catch {

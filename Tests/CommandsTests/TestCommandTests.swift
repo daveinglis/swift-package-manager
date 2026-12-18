@@ -2138,11 +2138,11 @@ struct TestCommandTests {
 
     @Suite
     struct LLDBTests {
-        /// Probes the host lldb once per test process to discover whether it
-        /// has Python bindings. Old smoke-test CI lldb predates them, and
-        /// some Windows toolchains ship lldb without `python310.dll` on
-        /// PATH so `script` and `command script import` crash.
-        private static let lldbHasPythonBindings: Bool = {
+        /// Probes the host lldb to discover whether it has Python bindings.
+        /// Old smoke-test CI lldb predates them, and some Windows toolchains
+        /// ship lldb without `python310.dll` on PATH so `script` and
+        /// `command script import` crash.
+        private static func lldbHasPythonBindings() async -> Bool {
             let lldbPath: String
             do {
                 lldbPath = try UserToolchain.default.getLLDB().pathString
@@ -2150,40 +2150,40 @@ struct TestCommandTests {
                 return false
             }
             let probeMarker = "SWIFT_PM_LLDB_PYTHON_OK"
-            let output = (try? AsyncProcess.checkNonZeroExit(
+            let output = (try? await runProcessCheckingNonZeroExit(
                 arguments: [lldbPath, "-b", "-o", "script print('\(probeMarker)')"]
             )) ?? ""
             return output.contains(probeMarker)
-        }()
+        }
 
-        /// Probes the host lldb once to discover whether `target create -l`
+        /// Probes the host lldb to discover whether `target create -l`
         /// is supported. Older lldb (e.g. system lldb that smoke-test CI
         /// sometimes falls back to) predates the `--label` option.
-        private static let lldbSupportsTargetLabels: Bool = {
+        private static func lldbSupportsTargetLabels() async -> Bool {
             let lldbPath: String
             do {
                 lldbPath = try UserToolchain.default.getLLDB().pathString
             } catch {
                 return false
             }
-            let output = (try? AsyncProcess.checkNonZeroExit(
+            let output = (try? await runProcessCheckingNonZeroExit(
                 arguments: [lldbPath, "-b", "-o", "help target create"]
             )) ?? ""
             return output.contains("--label")
-        }()
+        }
 
-        static let lldbCanLaunchProcesses: Bool = {
+        static func lldbCanLaunchProcesses() async -> Bool {
             guard ProcessInfo.hostOperatingSystem == .linux else {
                 return true
             }
             guard let lldbPath = try? UserToolchain.default.getLLDB().pathString,
-                  let result = try? AsyncProcess.popen(arguments: [lldbPath, "-b", "-o", "run", "--", "/bin/true"])
+                  let result = try? await runProcess(arguments: [lldbPath, "-b", "-o", "run", "--", "/bin/true"])
             else {
                 return false
             }
-            let output = ((try? result.utf8Output()) ?? "") + ((try? result.utf8stderrOutput()) ?? "")
+            let output = result.utf8Output() + result.utf8stderrOutput()
             return !output.contains("personality set failed")
-        }()
+        }
 
         private func execute(
             _ args: [String],
@@ -2293,7 +2293,7 @@ struct TestCommandTests {
                     // Probe lldb at runtime; environments without Python
                     // bindings can't register the failbreak command, so
                     // there's nothing to assert here.
-                    guard Self.lldbHasPythonBindings else { return }
+                    guard await Self.lldbHasPythonBindings() else { return }
                     #expect(
                         stdout.contains("failbreak command registered: 1 specs"),
                         "Expected a failure breakpoint to be setup, got stdout: \(stdout), stderr: \(stderr)",
@@ -2341,7 +2341,7 @@ struct TestCommandTests {
                         "Expected LLDB to target swiftpm-testing-helper binary, got stdout: \(stdout), stderr: \(stderr)",
                     )
 
-                    guard Self.lldbHasPythonBindings else { return }
+                    guard await Self.lldbHasPythonBindings() else { return }
                     #expect(
                         stdout.contains("failbreak command registered: 1 specs"),
                         "Expected Swift Testing failure breakpoint setup, got stdout: \(stdout), stderr: \(stderr)",
@@ -2455,14 +2455,14 @@ struct TestCommandTests {
                     )
 
                     let productName = buildSystem == .native ? "TestDebuggingPackageTests" : "TestDebuggingTests"
-                    if Self.lldbSupportsTargetLabels {
+                    if await Self.lldbSupportsTargetLabels() {
                         #expect(
                             stdout.contains("\(productName) (XCTest)") && stdout.contains("\(productName) (Swift Testing)"),
                             "Expected labeled LLDB targets, got stdout: \(stdout), stderr: \(stderr)",
                         )
                     }
 
-                    if Self.lldbHasPythonBindings {
+                    if await Self.lldbHasPythonBindings() {
                         #expect(
                             stdout.contains("failbreak command registered: 2 specs"),
                             "Expected combined failure breakpoint setup, got stdout: \(stdout), stderr: \(stderr)",
@@ -2507,7 +2507,7 @@ struct TestCommandTests {
                         buildSystem: buildSystem,
                     )
 
-                    if Self.lldbHasPythonBindings {
+                    if await Self.lldbHasPythonBindings() {
                         #expect(
                             !stderr.contains("error:"),
                             "Expected no errors, got stdout: \(stdout), stderr: \(stderr)",
@@ -2523,7 +2523,7 @@ struct TestCommandTests {
                         "Expected at least \(expectedMinTargets) LLDB targets, got \(targetCreateCount). stdout: \(stdout), stderr: \(stderr)",
                     )
 
-                    if Self.lldbHasPythonBindings {
+                    if await Self.lldbHasPythonBindings() {
                         #expect(
                             stdout.contains("command script import"),
                             "Expected Python script import for multi-target switching, got stdout: \(stdout), stderr: \(stderr)",
@@ -2556,7 +2556,7 @@ struct TestCommandTests {
                         buildSystem: buildSystem,
                     )
 
-                    if Self.lldbHasPythonBindings {
+                    if await Self.lldbHasPythonBindings() {
                         #expect(
                             !stderr.contains("error:"),
                             "Expected no errors, got stdout: \(stdout), stderr: \(stderr)",
@@ -2598,7 +2598,7 @@ struct TestCommandTests {
                         buildSystem: buildSystem,
                     )
 
-                    if Self.lldbHasPythonBindings {
+                    if await Self.lldbHasPythonBindings() {
                         #expect(
                             !stderr.contains("error:"),
                             "Expected no errors, got stdout: \(stdout), stderr: \(stderr)",
@@ -2628,10 +2628,9 @@ struct TestCommandTests {
 
         @Test(
             .issue("https://github.com/swiftlang/swift-package-manager/issues/10684", relationship: .defect),
-            .enabled(
-                if: LLDBTests.lldbCanLaunchProcesses,
-                "lldb cannot launch processes in this env"
-            ),
+            .enabled("lldb cannot launch processes in this env") {
+                await LLDBTests.lldbCanLaunchProcesses()
+            },
             arguments: SupportedBuildSystemOnAllPlatforms, ["XCTestCalculatorTests/testAdditionPasses", "calculatorAdditionPasses()"],
         )
         func lldbRunExecutesTestsSuccessfully(buildSystem: BuildSystemProvider.Kind, test: String) async throws {
@@ -2652,7 +2651,7 @@ struct TestCommandTests {
                 // Probe lldb at runtime; without Python bindings the lldb
                 // run path can hit platform-specific crashes (e.g. Windows
                 // missing python310.dll), so don't progress here.
-                guard Self.lldbHasPythonBindings else { return }
+                guard await Self.lldbHasPythonBindings() else { return }
                 #expect(
                     stdout.contains("Process") && stdout.contains("launched"),
                     "Expected LLDB to launch the process, got stdout: \(stdout), stderr: \(stderr)"

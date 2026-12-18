@@ -18,7 +18,13 @@ import struct PackageModel.ToolsVersion
 import DriverSupport
 public import Basics
 public import Testing
+import Subprocess
 import TSCclibc  // for SPM_posix_spawn_file_actions_addchdir_np_supported
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
 
 extension Trait where Self == Testing.ConditionTrait {
     /// Skip test if the host operating system does not match the running OS.
@@ -133,17 +139,14 @@ extension Trait where Self == Testing.ConditionTrait {
     /// Enabled only is stdlib is supported by the toolchain
     public static var requiresStdlibSupport: Self {
         enabled("skipping because static stdlib is not supported by the toolchain") {
-            let args = try [
-                UserToolchain.default.swiftCompilerPath.pathString,
-                "-static-stdlib", "-emit-executable", "-o", "/dev/null", "-",
-            ]
-            let process = AsyncProcess(arguments: args)
-            let stdin = try process.launch()
-            stdin.write(sequence: "".utf8)
-            try stdin.close()
-            let result = try await process.waitUntilExit()
-
-            return result.exitStatus == .terminated(code: 0)
+            let result = try await Subprocess.run(
+                .path(FilePath(UserToolchain.default.swiftCompilerPath.pathString)),
+                arguments: ["-static-stdlib", "-emit-executable", "-o", "/dev/null", "-"],
+                input: .none,
+                output: .discarded,
+                error: .discarded
+            )
+            return result.terminationStatus.isSuccess
         }
     }
 
@@ -157,26 +160,20 @@ extension Trait where Self == Testing.ConditionTrait {
     // Enabled if the toolchain has supported features
     public static var supportsSupportedFeatures: Self {
         enabled("skipping because test environment compiler doesn't support `-print-supported-features`") {
-            (try? UserToolchain.default)!.supportsSupportedFeatures
+            await (try? UserToolchain.default)!.supportsSupportedFeatures
         }
     }
 
     /// Skip of the executable is not available
     public static func requires(executable: String) -> Self {
-        let message: Comment?
-        let isToolAvailable: Bool
-        do {
-            try _requiresTools(executable)
-            isToolAvailable = true
-            message = nil
-        } catch (let AsyncProcessResult.Error.nonZeroExit(result)) {
-            isToolAvailable = false
-            message = "Skipping as tool \(executable) is not found in the path. (\(result.description))"
-        } catch {
-            isToolAvailable = false
-            message = "Skipping. Unable to determine if tool exists. Error: \(error) "
+        enabled("Skipping as tool \(executable) is not found in the path.") {
+            do {
+                try await _requiresTools(executable)
+                return true
+            } catch {
+                return false
+            }
         }
-        return enabled(if: isToolAvailable, message)
     }
 
     /// Enaled only if marcros are built as dylibs
@@ -278,10 +275,13 @@ extension Trait where Self == Testing.ConditionTrait {
         enabled("Requires the \(sdkNames.joined(separator: ", ")) SDK(s), which are not installed") {
             #if os(macOS)
             for sdkName in sdkNames {
-                let result = try await AsyncProcess.popen(
-                    arguments: ["/usr/bin/xcrun", "--sdk", sdkName, "--show-sdk-path"]
+                let result = try await Subprocess.run(
+                    .path("/usr/bin/xcrun"),
+                    arguments: ["--sdk", sdkName, "--show-sdk-path"],
+                    output: .discarded,
+                    error: .discarded
                 )
-                guard case .terminated(code: 0) = result.exitStatus else {
+                guard result.terminationStatus.isSuccess else {
                     return false
                 }
             }

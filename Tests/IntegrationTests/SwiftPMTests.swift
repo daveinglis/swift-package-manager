@@ -202,7 +202,7 @@ private struct SwiftPMTests {
                 }
                 #expect(localFileSystem.exists(fooPath))
                 // Check the product has the expected slice
-                #expect(try sh("/usr/bin/file", fooPath.pathString).stdout.contains(arch))
+                #expect(try await sh("/usr/bin/file", fooPath.pathString).stdout.contains(arch))
             }
 
             try await executeSwiftBuild(
@@ -235,7 +235,7 @@ private struct SwiftPMTests {
             }
             #expect(localFileSystem.exists(fooPath))
             // Check the product has the expected slices
-            let fileOutput = try sh("/usr/bin/file", fooPath.pathString).stdout
+            let fileOutput = try await sh("/usr/bin/file", fooPath.pathString).stdout
             for arch in archs {
                 #expect(fileOutput.contains(arch))
             }

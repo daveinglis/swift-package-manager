@@ -30,7 +30,6 @@ import Android
 #endif
 
 import enum TSCBasic.JSON
-import struct Basics.AsyncProcessResult
 
 let defaultRegistryBaseURL = URL("https://packages.example.com")
 let customRegistryBaseURL = URL("https://custom.packages.example.com")

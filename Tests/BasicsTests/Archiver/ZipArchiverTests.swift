@@ -21,10 +21,10 @@ import struct TSCBasic.FileSystemError
 final class ZipArchiverTests: XCTestCase {
     override func setUp() async throws {
         let archiver = ZipArchiver(fileSystem: localFileSystem)
-        try XCTRequires(executable: archiver.unzip)
-        try XCTRequires(executable: archiver.zip)
+        try await XCTRequires(executable: archiver.unzip)
+        try await XCTRequires(executable: archiver.zip)
         #if os(FreeBSD)
-            try XCTRequires(executable: archiver.tar)
+            try await XCTRequires(executable: archiver.tar)
         #endif
     }
 

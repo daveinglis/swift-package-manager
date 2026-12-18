@@ -13,22 +13,28 @@
 package import Basics
 import Foundation
 import PackageModel
-
-package import class Basics.AsyncProcess
+import Subprocess
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
 
 /// Returns the compiler tag reported by `swiftc -print-target-info`, used as the prefix of
 /// installed Swift SDK artifact IDs (e.g. `swift-6.2-DEVELOPMENT-SNAPSHOT-2025-XX-XX-a`).
 package func swiftCompilerTag(compilerPath: AbsolutePath) async -> String? {
-    guard let result = try? await AsyncProcess.popen(args: compilerPath.pathString, "-print-target-info") else {
-        return nil
-    }
-    guard result.exitStatus == .terminated(code: 0) else {
+    guard let result = try? await Subprocess.run(
+        .path(FilePath(compilerPath.pathString)),
+        arguments: ["-print-target-info"],
+        output: .bytes(limit: .max),
+        error: .discarded
+    ), result.terminationStatus.isSuccess else {
         return nil
     }
     struct SwiftPrintTargetInfo: Decodable {
         var swiftCompilerTag: String
     }
-    return try? JSONDecoder().decode(SwiftPrintTargetInfo.self, from: result.utf8Output()).swiftCompilerTag
+    return try? JSONDecoder().decode(SwiftPrintTargetInfo.self, from: Data(result.standardOutput)).swiftCompilerTag
 }
 
 /// Returns the path to the single toolchain installed under `/github/home/.swift-toolchains`

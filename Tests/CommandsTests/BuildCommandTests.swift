@@ -1819,11 +1819,9 @@ struct BuildCommandTestCases {
             #if os(macOS)
             func codesignDisplay(execPath: AbsolutePath) async throws -> PropertyListItem? {
                 let args = ["codesign", "-d", "--entitlements", "-", "--xml", execPath.pathString]
-                let result = try await AsyncProcess.popen(arguments: args)
-                return if case .success(let output) = result.output,
-                          !output.isEmpty
-                {
-                    try PropertyList.fromBytes(output)
+                let result = try await runProcess(arguments: args)
+                return if !result.stdout.isEmpty {
+                    try PropertyList.fromBytes(result.stdout)
                 } else {
                     nil
                 }
@@ -1998,7 +1996,7 @@ struct BuildCommandTestCases {
             switch buildSystem {
                 case .native:
                     expectFileExists(at: testBinaryPath)
-                    _ = try await AsyncProcess.checkNonZeroExit(arguments: [testBinaryPath.pathString])
+                    _ = try await runProcessCheckingNonZeroExit(arguments: [testBinaryPath.pathString])
                 case .swiftbuild:
                     // there are no additional check
                     break

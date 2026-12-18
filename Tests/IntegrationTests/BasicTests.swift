@@ -35,14 +35,14 @@ private struct BasicTests {
         try await withTemporaryDirectory { tempDir in
             let packagePath = tempDir.appending(component: "dealer")
             let repoToClone = "https://github.com/swiftlang/example-package-dealer"
-            withKnownIssue(isIntermittent: true) {
+            await withKnownIssue(isIntermittent: true) {
                 // marking as withKnownIssue(intermittent: true) as git operation can fail.
 
                 #if os(macOS)
                     // On macOS, we add the HOME variable to avoid git errors.
-                    try sh("git\(ProcessInfo.exeSuffix)", "clone", repoToClone, packagePath, env: ["HOME": tempDir.pathString])
+                    try await sh("git\(ProcessInfo.exeSuffix)", "clone", repoToClone, packagePath, env: ["HOME": tempDir.pathString])
                 #else
-                    try sh("git\(ProcessInfo.exeSuffix)", "clone", repoToClone, packagePath)
+                    try await sh("git\(ProcessInfo.exeSuffix)", "clone", repoToClone, packagePath)
                 #endif
             }
 
@@ -65,13 +65,13 @@ private struct BasicTests {
             #expect(build1Output.contains("Build complete"))
 
             // Verify that the app works.
-            let dealerOutput = try sh(
+            let dealerOutput = try await sh(
                 AbsolutePath(validating: ".build/debug/dealer", relativeTo: packagePath), "10"
             ).stdout
             #expect(dealerOutput.filter(\.isPlayingCardSuit).count == 10)
 
             // Verify that the 'git status' is clean after a build.
-            let gitOutput = try sh("git\(ProcessInfo.exeSuffix)", "-C", packagePath, "status").stdout
+            let gitOutput = try await sh("git\(ProcessInfo.exeSuffix)", "-C", packagePath, "status").stdout
             #expect(gitOutput.contains("nothing to commit, working tree clean"))
 
             // Verify that another 'swift build' does nothing.
@@ -127,7 +127,7 @@ private struct BasicTests {
             #expect(try #/swiftc.* -module-name tool/#.firstMatch(in: buildOutput) != nil)
 
             // Verify that the tool exists and works.
-            let toolOutput = try sh(packagePath.appending(components: ".build", "debug", "tool"))
+            let toolOutput = try await sh(packagePath.appending(components: ".build", "debug", "tool"))
                 .stdout
             #expect(toolOutput == "HI\(ProcessInfo.EOL)")
         }
@@ -166,7 +166,7 @@ private struct BasicTests {
             #expect(packageOutput.stdout.contains("Build complete"), "stdout: '\(packageOutput.stdout)'\n stderr:'\(packageOutput.stderr)'")
 
             // Verify that the tool was built and works.
-            let toolOutput = try sh(packagePath.appending(components: ".build", "debug", "Project"))
+            let toolOutput = try await sh(packagePath.appending(components: ".build", "debug", "Project"))
                 .stdout
             #expect(toolOutput.lowercased().contains("hello, world!"))
 
@@ -373,7 +373,7 @@ private struct BasicTests {
                 configuration: config,
                 buildSystem: buildSystem,
             )
-            let shOutput = try sh(
+            let shOutput = try await sh(
                 binPath.appending("special tool")
             ).stdout
 

@@ -17,8 +17,6 @@ import _InternalTestSupport
 import SPMBuildCore
 import Testing
 
-import class Basics.AsyncProcess
-
 @Suite(
     .tags(
         .TestSize.large,
@@ -60,9 +58,9 @@ private struct StaticLinuxIntegrationTests {
 
             #if os(Linux)
             // Static-linux binaries are standalone ELFs that can run directly on a Linux host of the same arch.
-            let result = try await AsyncProcess.popen(arguments: [binary.pathString])
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "binary exited with non-zero status")
+            let result = try await runProcess(arguments: [binary.pathString])
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "binary exited with non-zero status")
             #expect(stdout == "Hello, world!", "Unexpected output: \(stdout)")
             #endif
         }
@@ -105,9 +103,9 @@ private struct StaticLinuxIntegrationTests {
 
             #if os(Linux)
             // Static-linux binaries are standalone ELFs that can run directly on a Linux host of the same arch.
-            let result = try await AsyncProcess.popen(arguments: [binary.pathString])
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "binary exited with non-zero status")
+            let result = try await runProcess(arguments: [binary.pathString])
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "binary exited with non-zero status")
             #expect(stdout == "Hello from Static Linux! 3", "Unexpected output: \(stdout)")
             #endif
         }
@@ -148,9 +146,9 @@ private struct StaticLinuxIntegrationTests {
 
             #if os(Linux)
             // Static-linux binaries are standalone ELFs that can run directly on a Linux host of the same arch.
-            let result = try await AsyncProcess.popen(arguments: [binary.pathString])
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "binary exited with non-zero status")
+            let result = try await runProcess(arguments: [binary.pathString])
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "binary exited with non-zero status")
             #expect(stdout == "Hello from Static Linux! 42", "Unexpected output: \(stdout)")
             #endif
         }
@@ -204,9 +202,9 @@ private struct StaticLinuxIntegrationTests {
 
             #if os(Linux)
             // Static-linux binaries are standalone ELFs that can run directly on a Linux host of the same arch.
-            let result = try await AsyncProcess.popen(arguments: [binary.pathString])
-            let stdout = try result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
-            #expect(result.exitStatus == .terminated(code: 0), "binary exited with non-zero status")
+            let result = try await runProcess(arguments: [binary.pathString])
+            let stdout = result.utf8Output().trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(result.isSuccess, "binary exited with non-zero status")
             let lines = stdout.split(separator: "\n").map(String.init)
             // The toolset flag applies to the target executable...
             #expect(lines.contains("Executable flag: ONE"))

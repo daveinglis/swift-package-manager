@@ -103,7 +103,7 @@ struct ResourcesTests{
                 buildSystem: buildSystem,
             ).appending(executableName("exe"))
             // Note: <rdar://problem/59738569> Source from LANG and -AppleLanguages on command line for Linux resources
-            let output = try await AsyncProcess.checkNonZeroExit(args: exec.pathString, "-AppleLanguages", "(en_US)").withSwiftLineEnding
+            let output = try await runProcessCheckingNonZeroExit(args: exec.pathString, "-AppleLanguages", "(en_US)").withSwiftLineEnding
             #expect(output == """
                 ¡Hola Mundo!
                 Hallo Welt!
@@ -187,7 +187,7 @@ struct ResourcesTests{
                             .filter { $0.contains(executableName(execName)) && $0.hasSuffix(".bundle") || $0.hasSuffix(".resources") }
                             .forEach { try localFileSystem.move(from: binPath.appending(component: $0), to: tmpDirPath.appending(component: $0)) }
                         // Run the binary
-                        let output = try await AsyncProcess.checkNonZeroExit(args: destBinPath.pathString)
+                        let output = try await runProcessCheckingNonZeroExit(args: destBinPath.pathString)
                         #expect(output.contains("foo"))
                     }
                 }
@@ -307,7 +307,7 @@ struct ResourcesTests{
                     configuration: configuration,
                     buildSystem: buildSystem,
                 ).appending(executableName("EmbedInCodeSimple"))
-                let result = try await AsyncProcess.checkNonZeroExit(args: execPath.pathString)
+                let result = try await runProcessCheckingNonZeroExit(args: execPath.pathString)
                 #expect(result.contains("hello world"))
                 let resourcePath = fixturePath.appending(
                     components: "Sources", "EmbedInCodeSimple", "best.txt")
@@ -323,7 +323,7 @@ struct ResourcesTests{
                         buildSystem: buildSystem,
                     )
                     // Run the executable again.
-                    let result2 = try await AsyncProcess.checkNonZeroExit(args: execPath.pathString)
+                    let result2 = try await runProcessCheckingNonZeroExit(args: execPath.pathString)
                     #expect(result2.contains("\(content)"))
                 }
             }

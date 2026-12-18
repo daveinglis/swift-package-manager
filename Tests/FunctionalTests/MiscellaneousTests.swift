@@ -253,7 +253,7 @@ struct MiscellaneousTestCase {
             let execPath = executable.pathString
 
             try requireFileExists(at: executable)
-            let output = try await AsyncProcess.checkNonZeroExit(args: execPath)
+            let output = try await runProcessCheckingNonZeroExit(args: execPath)
             #expect(output == "Hello\(ProcessInfo.EOL)")
 
             // we need to sleep at least one second otherwise
@@ -268,7 +268,7 @@ struct MiscellaneousTestCase {
                 buildSystem: buildSystem,
             )
             try requireFileExists(at: executable)
-            let output2 = try await AsyncProcess.checkNonZeroExit(args: execPath)
+            let output2 = try await runProcessCheckingNonZeroExit(args: execPath)
             #expect(output2 == "Goodbye\(ProcessInfo.EOL)")
         }
         } when: {
@@ -306,7 +306,7 @@ struct MiscellaneousTestCase {
             let execPath = executable.pathString
 
             try requireFileExists(at: executable)
-            let output = try await AsyncProcess.checkNonZeroExit(args: execPath).withSwiftLineEnding
+            let output = try await runProcessCheckingNonZeroExit(args: execPath).withSwiftLineEnding
             #expect(output == "♣︎K\n♣︎Q\n♣︎J\n♣︎10\n♣︎9\n♣︎8\n♣︎7\n♣︎6\n♣︎5\n♣︎4\n")
 
             // we need to sleep at least one second otherwise
@@ -323,7 +323,7 @@ struct MiscellaneousTestCase {
                 buildSystem: buildSystem,
             )
             try requireFileExists(at: executable)
-            let output2 = try await AsyncProcess.checkNonZeroExit(args: execPath).withSwiftLineEnding
+            let output2 = try await runProcessCheckingNonZeroExit(args: execPath).withSwiftLineEnding
             #expect(output2 == "♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n♠︎A\n")
         }
     }
@@ -359,7 +359,7 @@ struct MiscellaneousTestCase {
             let execpath = [executable.pathString]
 
                 try requireFileExists(at: executable)
-                let output = try await AsyncProcess.checkNonZeroExit(arguments: execpath)
+                let output = try await runProcessCheckingNonZeroExit(arguments: execpath)
                 #expect(output == "Hello\(ProcessInfo.EOL)")
 
                 // we need to sleep at least one second otherwise
@@ -376,7 +376,7 @@ struct MiscellaneousTestCase {
                     buildSystem: buildSystem,
                 )
                 try requireFileExists(at: executable)
-                let output2 = try await AsyncProcess.checkNonZeroExit(arguments: execpath)
+                let output2 = try await runProcessCheckingNonZeroExit(arguments: execpath)
                 #expect(output2 == "Goodbye\(ProcessInfo.EOL)")
         }
     }
@@ -494,7 +494,7 @@ struct MiscellaneousTestCase {
             let input = systemModule.appending(components: "Sources", "SystemModule.c")
             let triple = try UserToolchain.default.targetTriple
             let output = systemModule.appending("libSystemModule\(triple.dynamicLibraryExtension)")
-            try await AsyncProcess.checkNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
+            try await runProcessCheckingNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
 
             let pcFile = fixturePath.appending("libSystemModule.pc")
 
@@ -969,7 +969,7 @@ struct MiscellaneousTestCase {
             // prepare the dependencies as git repos
             for directory in ["Foo", "Bar"] {
                 let path = fixturePath.appending(component: directory)
-                _ = try await AsyncProcess.checkNonZeroExit(args: Git.tool, "-C", path.pathString, "init")
+                _ = try await runProcessCheckingNonZeroExit(args: Git.tool, "-C", path.pathString, "init")
             }
 
             do {
@@ -1676,7 +1676,7 @@ struct MiscellaneousSwiftTestingTests {
             let input = systemModule.appending(components: "Sources", "SystemModule.c")
             let triple = try UserToolchain.default.targetTriple
             let output = systemModule.appending("libSystemModule\(triple.dynamicLibraryExtension)")
-            try await AsyncProcess.checkNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
+            try await runProcessCheckingNonZeroExit(args: executableName("clang"), "-shared", input.pathString, "-o", output.pathString)
 
             let pcFile = fixturePath.appending("libSystemModule.pc")
 

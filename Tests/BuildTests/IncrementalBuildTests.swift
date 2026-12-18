@@ -14,7 +14,6 @@ import Basics
 import PackageModel
 import _InternalTestSupport
 import XCTest
-import class Basics.AsyncProcess
 import typealias TSCBasic.ProcessEnvironmentBlock
 
 /// Functional tests of incremental builds.  These are fairly ad hoc at this
@@ -163,7 +162,7 @@ final class IncrementalBuildTests: XCTestCase {
                 "SWIFT_EXEC": dummySwiftcPath.pathString,
                 "SWIFT_ORIGINAL_PATH": swiftCompilerPath.pathString
             ]
-            let sdkPathStr = try await AsyncProcess.checkNonZeroExit(
+            let sdkPathStr = try await runProcessCheckingNonZeroExit(
                 arguments: ["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"],
                 environment: environment
             ).spm_chomp()

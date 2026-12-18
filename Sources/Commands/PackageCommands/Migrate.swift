@@ -69,7 +69,7 @@ extension SwiftPackageCommand {
 
         public func run(_ swiftCommandState: SwiftCommandState) async throws {
             // First, validate and resolve the requested feature names.
-            let features = try self.resolveRequestedFeatures(swiftCommandState)
+            let features = try await self.resolveRequestedFeatures(swiftCommandState)
 
             let buildSystem = try await createBuildSystem(
                 swiftCommandState,
@@ -177,11 +177,11 @@ extension SwiftPackageCommand {
         /// - Returns: An array of resolved features, sorted by name.
         private func resolveRequestedFeatures(
             _ swiftCommandState: SwiftCommandState
-        ) throws -> [SwiftCompilerFeature] {
+        ) async throws -> [SwiftCompilerFeature] {
             let toolchain = try swiftCommandState.productsBuildParameters.toolchain
 
             // Query the compiler for supported features.
-            let supportedFeatures = try toolchain.swiftCompilerSupportedFeatures
+            let supportedFeatures = try await toolchain.swiftCompilerSupportedFeatures
 
             var resolvedFeatures: [SwiftCompilerFeature] = []
 

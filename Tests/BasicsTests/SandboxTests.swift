@@ -12,6 +12,7 @@
 
 @testable import Basics
 import _InternalTestSupport
+import Subprocess
 import XCTest
 
 #if canImport(Darwin)
@@ -19,21 +20,21 @@ import Darwin
 #endif
 
 final class SandboxTest: XCTestCase {
-    func testSandboxOnAllPlatforms() throws {
-        try withTemporaryDirectory { path in
+    func testSandboxOnAllPlatforms() async throws {
+        try await withTemporaryDirectory { path in
 #if os(Windows)
             let tarArchiver = TarArchiver(fileSystem: localFileSystem)
             let command = try Sandbox.apply(command: [tarArchiver.tarCommand, "-h"], strictness: .default, writableDirectories: [])
 #else
             let command = try Sandbox.apply(command: ["echo", "0"], strictness: .default, writableDirectories: [])
 #endif
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command))
         }
     }
 
 #if canImport(Darwin)
     // _CS_DARWIN_USER_CACHE_DIR is only on Darwin, will fail to compile on other platforms.
-    func testUniformTypeIdentifiers() throws {
+    func testUniformTypeIdentifiers() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
@@ -51,108 +52,110 @@ final class SandboxTest: XCTestCase {
             return confstr(_CS_DARWIN_USER_CACHE_DIR, buffer.baseAddress, Int(PATH_MAX))
         }
         let command = try Sandbox.apply(command: ["swift", "-"], strictness: .writableTemporaryDirectory, writableDirectories: [try AbsolutePath(validating: cacheDirectory)])
-        let process = AsyncProcess(arguments: command)
-        let stdin = try process.launch()
-        stdin.write(sequence: testProgram.utf8)
-        try stdin.close()
-        let processResult = try process.waitUntilExit()
-        XCTAssertEqual(processResult.exitStatus, .terminated(code: 0), (try? processResult.utf8stderrOutput()) ?? "")
+        let processResult = try await Subprocess.run(
+            .name(command[0]),
+            arguments: Subprocess.Arguments(Array(command.dropFirst())),
+            input: .string(testProgram, using: UTF8.self),
+            output: .discarded,
+            error: .string(limit: .max)
+        )
+        XCTAssertTrue(processResult.terminationStatus.isSuccess, processResult.standardError ?? "")
     }
 #endif
 
-    func testNetworkNotAllowed() throws {
+    func testNetworkNotAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
         let command = try Sandbox.apply(command: ["ping", "-t", "1", "localhost"], strictness: .default, writableDirectories: [])
 
-        XCTAssertThrowsError(try AsyncProcess.checkNonZeroExit(arguments: command)) { error in
-            guard case AsyncProcessResult.Error.nonZeroExit(let result) = error else {
+        await XCTAssertAsyncThrowsError(try await runProcessCheckingNonZeroExit(arguments: command)) { error in
+            guard let nonZeroExit = error as? NonZeroExitError else {
                 return XCTFail("invalid error \(error)")
             }
-            XCTAssertMatch(try! result.utf8stderrOutput(), .contains("Operation not permitted"))
+            XCTAssertMatch(nonZeroExit.stderr, .contains("Operation not permitted"))
         }
     }
 
-    func testWritableAllowed() throws {
+    func testWritableAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { path in
+        try await withTemporaryDirectory { path in
             let command = try Sandbox.apply(command: ["touch", path.appending(component: UUID().uuidString).pathString], strictness: .default, writableDirectories: [path])
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command))
         }
     }
 
-    func testWritableNotAllowed() throws {
+    func testWritableNotAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { path in
+        try await withTemporaryDirectory { path in
             let command = try Sandbox.apply(command: ["touch", path.appending(component: UUID().uuidString).pathString], strictness: .default, writableDirectories: [])
-            XCTAssertThrowsError(try AsyncProcess.checkNonZeroExit(arguments: command)) { error in
-                guard case AsyncProcessResult.Error.nonZeroExit(let result) = error else {
+            await XCTAssertAsyncThrowsError(try await runProcessCheckingNonZeroExit(arguments: command)) { error in
+                guard let nonZeroExit = error as? NonZeroExitError else {
                     return XCTFail("invalid error \(error)")
                 }
-                XCTAssertMatch(try! result.utf8stderrOutput(), .contains("Operation not permitted"))
+                XCTAssertMatch(nonZeroExit.stderr, .contains("Operation not permitted"))
             }
         }
     }
 
-    func testRemoveNotAllowed() throws {
+    func testRemoveNotAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { path in
+        try await withTemporaryDirectory { path in
             let file = path.appending(component: UUID().uuidString)
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: ["touch", file.pathString]))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: ["touch", file.pathString]))
 
             let command = try Sandbox.apply(command: ["rm", file.pathString], strictness: .default, writableDirectories: [])
-            XCTAssertThrowsError(try AsyncProcess.checkNonZeroExit(arguments: command)) { error in
-                guard case AsyncProcessResult.Error.nonZeroExit(let result) = error else {
+            await XCTAssertAsyncThrowsError(try await runProcessCheckingNonZeroExit(arguments: command)) { error in
+                guard let nonZeroExit = error as? NonZeroExitError else {
                     return XCTFail("invalid error \(error)")
                 }
-                XCTAssertMatch(try! result.utf8stderrOutput(), .contains("Operation not permitted"))
+                XCTAssertMatch(nonZeroExit.stderr, .contains("Operation not permitted"))
             }
         }
     }
 
     // FIXME: rdar://75707545 this should not be allowed outside very specific read locations
-    func testReadAllowed() throws {
+    func testReadAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { path in
+        try await withTemporaryDirectory { path in
             let file = path.appending(component: UUID().uuidString)
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: ["touch", file.pathString]))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: ["touch", file.pathString]))
 
             let command = try Sandbox.apply(command: ["cat", file.pathString], strictness: .default, writableDirectories: [])
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command))
         }
     }
 
     // FIXME: rdar://75707545 this should not be allowed outside very specific programs
-    func testExecuteAllowed() throws {
+    func testExecuteAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { path in
+        try await withTemporaryDirectory { path in
             let file = path.appending(component: UUID().uuidString)
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: ["touch", file.pathString]))
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: ["chmod", "+x", file.pathString]))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: ["touch", file.pathString]))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: ["chmod", "+x", file.pathString]))
 
             let command = try Sandbox.apply(command: [file.pathString], strictness: .default, writableDirectories: [])
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command))
         }
     }
 
-    func testWritingToTemporaryDirectoryAllowed() throws {
+    func testWritingToTemporaryDirectoryAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "test is only supported on macOS")
         #endif
@@ -160,62 +163,62 @@ final class SandboxTest: XCTestCase {
         // Try writing to the per-user temporary directory, which is under /var/folders/.../TemporaryItems.
         let tmpFile1 = NSTemporaryDirectory() + "/" + UUID().uuidString
         let command1 = try Sandbox.apply(command: ["touch", tmpFile1], strictness: .writableTemporaryDirectory)
-        XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command1))
+        await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command1))
         try? FileManager.default.removeItem(atPath: tmpFile1)
 
         let tmpFile2 = "/tmp" + "/" + UUID().uuidString
         let command2 = try Sandbox.apply(command: ["touch", tmpFile2], strictness: .writableTemporaryDirectory)
-        XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: command2))
+        await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: command2))
         try? FileManager.default.removeItem(atPath: tmpFile2)
     }
 
-    func testWritingToReadOnlyInsideWritableNotAllowed() throws {
+    func testWritingToReadOnlyInsideWritableNotAllowed() async throws {
         #if !os(macOS)
         try XCTSkipIf(true, "sandboxing is only supported on macOS")
         #endif
 
-        try withTemporaryDirectory { tmpDir in
+        try await withTemporaryDirectory { tmpDir in
             // Check that we can write into the temporary directory, but not into a read-only directory underneath it.
             let writableDir = tmpDir.appending("ShouldBeWritable")
             try localFileSystem.createDirectory(writableDir)
             let allowedCommand = try Sandbox.apply(command: ["touch", writableDir.pathString], strictness: .default, writableDirectories: [writableDir])
-            XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: allowedCommand))
+            await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: allowedCommand))
 
             // Check that we cannot write into a read-only directory inside a writable temporary directory.
             let readOnlyDir = writableDir.appending("ShouldBeReadOnly")
             try localFileSystem.createDirectory(readOnlyDir)
             let deniedCommand = try Sandbox.apply(command: ["touch", readOnlyDir.pathString], strictness: .writableTemporaryDirectory, readOnlyDirectories: [readOnlyDir])
-            XCTAssertThrowsError(try AsyncProcess.checkNonZeroExit(arguments: deniedCommand)) { error in
-                guard case AsyncProcessResult.Error.nonZeroExit(let result) = error else {
+            await XCTAssertAsyncThrowsError(try await runProcessCheckingNonZeroExit(arguments: deniedCommand)) { error in
+                guard let nonZeroExit = error as? NonZeroExitError else {
                     return XCTFail("invalid error \(error)")
                 }
-                XCTAssertMatch(try! result.utf8stderrOutput(), .contains("Operation not permitted"))
+                XCTAssertMatch(nonZeroExit.stderr, .contains("Operation not permitted"))
             }
         }
     }
 
-    func testWritingToWritableInsideReadOnlyAllowed() throws {
+    func testWritingToWritableInsideReadOnlyAllowed() async throws {
          #if !os(macOS)
          try XCTSkipIf(true, "sandboxing is only supported on macOS")
          #endif
 
-         try withTemporaryDirectory { tmpDir in
+         try await withTemporaryDirectory { tmpDir in
              // Check that we cannot write into a read-only directory, but into a writable directory underneath it.
              let readOnlyDir = tmpDir.appending("ShouldBeReadOnly")
              try localFileSystem.createDirectory(readOnlyDir)
              let deniedCommand = try Sandbox.apply(command: ["touch", readOnlyDir.pathString], strictness: .writableTemporaryDirectory, readOnlyDirectories: [readOnlyDir])
-             XCTAssertThrowsError(try AsyncProcess.checkNonZeroExit(arguments: deniedCommand)) { error in
-                 guard case AsyncProcessResult.Error.nonZeroExit(let result) = error else {
+             await XCTAssertAsyncThrowsError(try await runProcessCheckingNonZeroExit(arguments: deniedCommand)) { error in
+                 guard let nonZeroExit = error as? NonZeroExitError else {
                      return XCTFail("invalid error \(error)")
                  }
-                 XCTAssertMatch(try! result.utf8stderrOutput(), .contains("Operation not permitted"))
+                 XCTAssertMatch(nonZeroExit.stderr, .contains("Operation not permitted"))
              }
 
              // Check that we can write into a writable directory underneath it.
              let writableDir = readOnlyDir.appending("ShouldBeWritable")
              try localFileSystem.createDirectory(writableDir)
              let allowedCommand = try Sandbox.apply(command: ["touch", writableDir.pathString], strictness: .default, writableDirectories:[writableDir], readOnlyDirectories: [readOnlyDir])
-             XCTAssertNoThrow(try AsyncProcess.checkNonZeroExit(arguments: allowedCommand))
+             await XCTAssertAsyncNoThrow(try await runProcessCheckingNonZeroExit(arguments: allowedCommand))
          }
      }
 

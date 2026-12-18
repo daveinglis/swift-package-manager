@@ -16,6 +16,24 @@ import enum TSCBasic.JSON
 import protocol TSCBasic.JSONMappable
 import TSCUtility
 
+// PackageModel is an exported target, so its Subprocess and System dependencies must not leak into the module's
+// required modules (see Basics/Archiver/ZipArchiver.swift).
+#if USE_IMPL_ONLY_IMPORTS
+@_implementationOnly import Subprocess
+#if canImport(System)
+@_implementationOnly import System
+#else
+@_implementationOnly import SystemPackage
+#endif
+#else
+import Subprocess
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
+#endif
+
 public enum SwiftCompilerFeature {
     case optional(name: String, migratable: Bool, categories: [String], flagName: String)
     case upcoming(name: String, migratable: Bool, categories: [String], enabledIn: SwiftLanguageVersion?)
@@ -71,18 +89,25 @@ public enum SwiftCompilerFeature {
 
 extension Toolchain {
     public var supportsSupportedFeatures: Bool {
-        guard let features = try? swiftCompilerSupportedFeatures else {
-            return false
+        get async {
+            guard let features = try? await swiftCompilerSupportedFeatures else {
+                return false
+            }
+            return !features.isEmpty
         }
-        return !features.isEmpty
     }
 
     public var swiftCompilerSupportedFeatures: [SwiftCompilerFeature] {
-        get throws {
+        get async throws {
             let compilerOutput: String
             do {
-                let result = try AsyncProcess.popen(args: swiftCompilerPath.pathString, "-print-supported-features")
-                compilerOutput = try result.utf8Output().spm_chomp()
+                let result = try await Subprocess.run(
+                    .path(FilePath(swiftCompilerPath.pathString)),
+                    arguments: ["-print-supported-features"],
+                    output: .bytes(limit: .max),
+                    error: .discarded
+                )
+                compilerOutput = String(decoding: result.standardOutput, as: UTF8.self).spm_chomp()
             } catch {
                 throw InternalError("Failed to get supported features info (\(error.interpolationDescription))")
             }

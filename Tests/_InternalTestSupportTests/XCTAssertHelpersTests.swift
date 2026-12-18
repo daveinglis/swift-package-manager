@@ -12,27 +12,26 @@
 
 import Basics
 import XCTest
-import func _InternalTestSupport.XCTAssertThrows
-import func _InternalTestSupport._requiresTools
+import _InternalTestSupport
 
 final class TestRequiresTool: XCTestCase {
-    func testErrorIsThrownIfExecutableIsNotFoundOnThePath() throws {
-        XCTAssertThrows(
-            try _requiresTools("doesNotExists")
-        ) { (error: AsyncProcessResult.Error) in
-            return true
+    func testErrorIsThrownIfExecutableIsNotFoundOnThePath() async throws {
+        await XCTAssertAsyncThrowsError(
+            try await _requiresTools("doesNotExists")
+        ) { error in
+            XCTAssertTrue(error is NonZeroExitError)
         }
     }
 
-    func testErrorIsNotThrownIfExecutableIsOnThePath() throws {
+    func testErrorIsNotThrownIfExecutableIsOnThePath() async throws {
         // Essentially call either "which which" or "where.exe where.exe"
         #if os(Windows)
         let executable = "where.exe"
         #else
         let executable = "which"
         #endif
-        XCTAssertNoThrow(
-            try _requiresTools(executable)
+        await XCTAssertAsyncNoThrow(
+            try await _requiresTools(executable)
         )
     }
 }

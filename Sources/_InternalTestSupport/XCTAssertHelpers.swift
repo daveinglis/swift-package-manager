@@ -21,7 +21,6 @@ import TSCTestSupport
 import XCTest
 import Testing
 
-public import struct Basics.AsyncProcessResult
 public import Subprocess
 #if canImport(System)
 import System
@@ -103,29 +102,26 @@ public func XCTSkipOnWindows(because reason: String? = nil, skipPlatformCi: Bool
     #endif
 }
 
-public func _requiresTools(_ executable: String) throws {
-    func getAsyncProcessArgs(_ executable: String) -> [String] {
-        #if os(Windows)
-            let args = ["cmd.exe", "/c", "where.exe", executable]
-        #else
-            let args = ["which", executable]
-        #endif
-        return args
-    }
-    try AsyncProcess.checkNonZeroExit(arguments: getAsyncProcessArgs(executable))
+public func _requiresTools(_ executable: String) async throws {
+    #if os(Windows)
+    let args = ["cmd.exe", "/c", "where.exe", executable]
+    #else
+    let args = ["which", executable]
+    #endif
+    try await runProcessCheckingNonZeroExit(arguments: args)
 }
 public func XCTRequires(
     executable: String,
     file: StaticString = #filePath,
     line: UInt = #line
-) throws {
+) async throws {
     swiftTestingTestCalledAnXCTestAPI()
 
     do {
-        try _requiresTools(executable)
-    } catch (let AsyncProcessResult.Error.nonZeroExit(result)) {
+        try await _requiresTools(executable)
+    } catch let error as NonZeroExitError {
         throw XCTSkip(
-            "Skipping as tool \(executable) is not found in the path. (\(result.description))")
+            "Skipping as tool \(executable) is not found in the path. (\(error.description))")
     }
 }
 

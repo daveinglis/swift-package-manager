@@ -448,7 +448,7 @@ private struct XCBuildTests {
             // Because there isn't any one system target that we can depend on for testing purposes, we build our own.
             let sourcePath = inputsPath.appending(component: "libsys.c")
             let libraryPath = inputsPath.appending(component: "libsys.a")
-            try sh(clang, "-c", sourcePath, "-o", libraryPath)
+            try await sh(await clang(), "-c", sourcePath, "-o", libraryPath)
 
             // let env = Environment(["PKG_CONFIG_PATH": inputsPath.pathString])
             var env = Environment()

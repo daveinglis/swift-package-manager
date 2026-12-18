@@ -21,7 +21,7 @@ import struct TSCBasic.FileSystemError
 final class TarArchiverTests: XCTestCase {
     override func setUp() async throws {
         let archiver = TarArchiver(fileSystem: localFileSystem)
-        try XCTRequires(executable: archiver.tarCommand)
+        try await XCTRequires(executable: archiver.tarCommand)
     }
 
     func testSuccess() async throws {

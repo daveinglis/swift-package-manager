@@ -25,6 +25,25 @@ public import struct Basics.AsyncProcessResult
 public import enum TSCUtility.Diagnostics
 public import struct TSCUtility.Version
 
+// PackageLoading is an exported target, so its Subprocess and System dependencies must not leak into the module's
+// required modules (see Basics/Archiver/ZipArchiver.swift). Subprocess types therefore only appear in function bodies and
+// in non-public declarations in this file.
+#if USE_IMPL_ONLY_IMPORTS
+@_implementationOnly import Subprocess
+#if canImport(System)
+@_implementationOnly import System
+#else
+@_implementationOnly import SystemPackage
+#endif
+#else
+import Subprocess
+#if canImport(System)
+import System
+#else
+import SystemPackage
+#endif
+#endif
+
 #if os(Windows)
 import WinSDK
 #endif
@@ -822,10 +841,41 @@ public final class ManifestLoader: ManifestLoaderProtocol {
             }
             // Compile the manifest.
             let compileStart = DispatchTime.now()
-            let compilerResult: AsyncProcessResult
+            let compilerEnvironment = Subprocess.Environment.custom(
+                Dictionary(
+                    self.toolchain.swiftCompilerEnvironment.removingKeysInvalidForSubprocess.compactMap { entry in
+                        Subprocess.Environment.Key(rawValue: entry.key.rawValue).map { ($0, entry.value) }
+                    },
+                    uniquingKeysWith: { _, last in last }
+                )
+            )
+            let compilerCommandLine = cmd
+            let runCompiler: @Sendable () async throws -> (output: [UInt8], error: [UInt8], status: TerminationStatus) = {
+                let result = try await Subprocess.run(
+                    .path(FilePath(compilerCommandLine[0])),
+                    arguments: Subprocess.Arguments(Array(compilerCommandLine.dropFirst())),
+                    environment: compilerEnvironment,
+                    output: .bytes(limit: .max),
+                    error: .bytes(limit: .max)
+                )
+                return (result.standardOutput, result.standardError, result.terminationStatus)
+            }
+            let compilation: (output: [UInt8], error: [UInt8], status: TerminationStatus)
             do {
-                 compilerResult = try await AsyncProcess.popen(arguments: cmd, environment: self.toolchain.swiftCompilerEnvironment)
-                 evaluationResult.compilerOutput = try (compilerResult.utf8Output() + compilerResult.utf8stderrOutput()).spm_chuzzle()
+                #if os(Windows)
+                // Cancelling the calling task would make Subprocess force-terminate the compiler. On Windows a compiler
+                // terminated while it builds an implicit module leaves the module's lock file behind, and LLVM's
+                // `LockFileManager` can't tell that the lock's owner has exited, so every later compiler that needs the module
+                // waits for the lock to time out. Run the compiler detached from the caller's cancellation instead, and let it
+                // finish.
+                compilation = try await Task.detached(operation: runCompiler).value
+                #else
+                compilation = try await runCompiler()
+                #endif
+                evaluationResult.compilerOutput = (
+                    String(decoding: compilation.output, as: UTF8.self) +
+                    String(decoding: compilation.error, as: UTF8.self)
+                ).spm_chuzzle()
             } catch {
                 delegateQueue?.async { [delegate = self.delegate] in
                     delegate?.didCompile(
@@ -848,10 +898,10 @@ public final class ManifestLoader: ManifestLoaderProtocol {
             }
 
             // Return now if there was a compilation error.
-            if compilerResult.exitStatus != .terminated(code: 0) {
+            if !compilation.status.isSuccess {
                 // If there's compiler output, it's a format error. Otherwise, maybe something else went wrong.
-                 evaluationResult.errorOutput = evaluationResult.compilerOutput ?? "Manifest compilation failed with exit status \(compilerResult.exitStatus)"
-                 return evaluationResult // Return the result containing the error output
+                evaluationResult.errorOutput = evaluationResult.compilerOutput ?? "Manifest compilation failed with exit status \(compilation.status)"
+                return evaluationResult // Return the result containing the error output
             }
 
             // Pass an open file descriptor of a file to which the JSON representation of the manifest will be written.
@@ -1052,7 +1102,7 @@ extension ManifestLoader {
         let manifestPath: AbsolutePath
         let manifestContents: [UInt8]
         let toolsVersion: ToolsVersion
-        let env: Environment
+        let env: Basics.Environment
         let swiftpmVersion: String
         let sha256Checksum: String
 
@@ -1060,7 +1110,7 @@ extension ManifestLoader {
               packageLocation: String,
               manifestPath: AbsolutePath,
               toolsVersion: ToolsVersion,
-              env: Environment,
+              env: Basics.Environment,
               swiftpmVersion: String,
               extraManifestFlags: [String],
               fileSystem: FileSystem
@@ -1097,7 +1147,7 @@ extension ManifestLoader {
             packageLocation: String,
             manifestContents: [UInt8],
             toolsVersion: ToolsVersion,
-            env: Environment,
+            env: Basics.Environment,
             extraManifestFlags: [String],
             swiftpmVersion: String,
             gitDirectoryExists: Bool

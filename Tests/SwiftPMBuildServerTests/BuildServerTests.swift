@@ -199,7 +199,7 @@ struct SwiftPMBuildServerTests {
 
             let settingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(item.uri), target: fooID, language: .swift)))
             #expect(settingsResponse.compilerArguments.contains(["-module-name", "Foo"]))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
         }
     }
 
@@ -381,7 +381,7 @@ struct SwiftPMBuildServerTests {
 
             let settingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(item.uri), target: fooID, language: .swift)))
             #expect(settingsResponse.compilerArguments.contains(["-module-name", "Foo"]))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
         }
     }
 
@@ -406,12 +406,12 @@ struct SwiftPMBuildServerTests {
             // Verify compiler arguments for the source file
             let sourceSettingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(sourceFile.uri), target: targetID, language: .c)))
             #expect(sourceSettingsResponse.compilerArguments.contains(where: { $0.hasSuffix("Foo.c") }))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.getClangCompiler().pathString, "-fsyntax-only"] + sourceSettingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.getClangCompiler().pathString, "-fsyntax-only"] + sourceSettingsResponse.compilerArguments)
 
             // Verify compiler arguments for the header file
             let headerSettingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(headerFile.uri), target: targetID, language: .c)))
             #expect(headerSettingsResponse.compilerArguments.contains(where: { $0.hasSuffix("Foo.h") }))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.getClangCompiler().pathString, "-fsyntax-only"] + headerSettingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.getClangCompiler().pathString, "-fsyntax-only"] + headerSettingsResponse.compilerArguments)
         }
     }
 
@@ -430,7 +430,7 @@ struct SwiftPMBuildServerTests {
             #expect(manifestItems.map(\.uri.fileURL?.lastPathComponent).sorted() == ["Package.swift", "Package@swift-5.0.swift"])
             for item in manifestItems {
                 let settingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(item.uri), target: manifestID, language: .swift)))
-                try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
+                try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
             }
         }
     }
@@ -461,7 +461,7 @@ struct SwiftPMBuildServerTests {
             let manifestItem = try #require(manifestSourcesResponse.items.only?.sources.only)
             #expect(manifestItem.uri.fileURL?.lastPathComponent == "Package.swift")
             let manifestSettingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(manifestItem.uri), target: manifestTarget.id, language: .swift)))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + manifestSettingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + manifestSettingsResponse.compilerArguments)
 
             // Now add the missing source file and check we can get args for it.
             let sourcesDir = fixturePath.appending(components: "Sources", "MyLib")
@@ -483,7 +483,7 @@ struct SwiftPMBuildServerTests {
             _ = try await connection.send(BuildTargetPrepareRequest(targets: [myLibID]))
             let settingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(sourceItem.uri), target: myLibID, language: .swift)))
             #expect(settingsResponse.compilerArguments.contains(["-module-name", "MyLib"]))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
         }
     }
 
@@ -527,7 +527,7 @@ struct SwiftPMBuildServerTests {
             _ = try await connection.send(BuildTargetPrepareRequest(targets: [myLibID]))
             let updatedSettingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(item.uri), target: myLibID, language: .swift)))
             #expect(updatedSettingsResponse.compilerArguments.contains(["-module-name", "MyLib"]))
-            try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + updatedSettingsResponse.compilerArguments)
+            try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + updatedSettingsResponse.compilerArguments)
         }
     }
 
@@ -550,7 +550,7 @@ struct SwiftPMBuildServerTests {
                     let settingsResponse = try #require(try await connection.send(TextDocumentSourceKitOptionsRequest(textDocument: TextDocumentIdentifier(source.uri), target: pluginTarget.id, language: .swift)))
                     #expect(settingsResponse.compilerArguments.contains("-package-description-version"))
                     #expect(settingsResponse.compilerArguments.contains("-parse-as-library"))
-                    try await AsyncProcess.checkNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
+                    try await runProcessCheckingNonZeroExit(arguments: [UserToolchain.default.swiftCompilerPath.pathString, "-typecheck"] + settingsResponse.compilerArguments)
                 }
             }
         }

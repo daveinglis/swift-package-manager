@@ -342,7 +342,10 @@ let package = Package(
         .target(
             /** Primitive Package model objects */
             name: "PackageModel",
-            dependencies: ["Basics"],
+            dependencies: [
+                "Basics",
+                .product(name: "Subprocess", package: "swift-subprocess"),
+            ] + swiftSystemDeps,
             exclude: ["CMakeLists.txt", "README.md"],
             swiftSettings: swift6CompatibleExperimentalFeatures
         ),
@@ -366,7 +369,8 @@ let package = Package(
                 "Basics",
                 "PackageModel",
                 "SourceControl",
-            ],
+                .product(name: "Subprocess", package: "swift-subprocess"),
+            ] + swiftSystemDeps,
             exclude: ["CMakeLists.txt", "README.md"],
             swiftSettings: commonExperimentalFeatures
         ),
@@ -846,6 +850,7 @@ let package = Package(
             name: "_IntegrationTestSupport",
             dependencies: [
                 "_InternalTestSupport",
+                .product(name: "Subprocess", package: "swift-subprocess"),
             ] + swiftTSCTestSupportDeps,
         ),
 

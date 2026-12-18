@@ -12,7 +12,6 @@
 
 import SourceControl
 
-import class Basics.AsyncProcess
 import class TSCBasic.Process
 
 import enum TSCUtility.Git
@@ -26,14 +25,14 @@ package extension GitRepository {
     }
 
     /// Returns current branch name. If HEAD is on a detached state, this returns HEAD.
-    func currentBranch() throws -> String {
-        return try AsyncProcess.checkNonZeroExit(
+    func currentBranch() async throws -> String {
+        return try await runProcessCheckingNonZeroExit(
             args: Git.tool, "-C", path.pathString, "rev-parse", "--abbrev-ref", "HEAD").spm_chomp()
     }
 
     /// Returns the revision for a given tag.
-    func revision(forTag tag: String) throws -> String {
-        return try AsyncProcess.checkNonZeroExit(
+    func revision(forTag tag: String) async throws -> String {
+        return try await runProcessCheckingNonZeroExit(
             args: Git.tool, "-C", path.pathString, "rev-parse", tag).spm_chomp()
     }
 

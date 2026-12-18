@@ -18,7 +18,6 @@ import PackageGraph
 public import PackageModel
 
 public import struct TSCBasic.ByteString
-public import class Basics.AsyncProcess
 
 import struct TSCUtility.SerializedDiagnostics
 
@@ -54,8 +53,6 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
     private let enableSandbox: Bool
     private let cancellator: Cancellator
     private let verboseOutput: Bool
-
-    private let sdkRootCache = ThreadSafeBox<Basics.AbsolutePath?>()
 
     public init(
         fileSystem: Basics.FileSystem,
@@ -221,7 +218,7 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
             commandLine += ["-I", pluginModulesPath.pathString]
         }
         #if os(macOS)
-        if let sdkRoot = self.toolchain.sdkRootPath ?? self.sdkRoot() {
+        if let sdkRoot = self.toolchain.sdkRootPath {
             commandLine += ["-sdk", sdkRoot.pathString]
         }
         #endif
@@ -456,28 +453,6 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
 
         // Also return the result to the caller.
         return result
-    }
-
-    /// Returns path to the sdk, if possible.
-    // FIXME: This is copied from ManifestLoader.  This should be consolidated when ManifestLoader is cleaned up.
-    private func sdkRoot() -> Basics.AbsolutePath? {
-        return self.sdkRootCache.memoizeOptional(body: {
-            var sdkRootPath: Basics.AbsolutePath?
-            // Find SDKROOT on macOS using xcrun.
-            #if os(macOS)
-            let foundPath = try? AsyncProcess.checkNonZeroExit(
-                args: "/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"
-            )
-            guard let sdkRoot = foundPath?.spm_chomp(), !sdkRoot.isEmpty else {
-                return nil
-            }
-            if let path = try? Basics.AbsolutePath(validating: sdkRoot) {
-                sdkRootPath = path
-            }
-            #endif
-
-            return sdkRootPath
-        })
     }
     
     /// Private function that invokes a compiled plugin executable and communicates with it until it finishes.

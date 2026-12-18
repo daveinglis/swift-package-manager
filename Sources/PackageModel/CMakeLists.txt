@@ -73,6 +73,9 @@ target_link_libraries(PackageModel PUBLIC
   TSCBasic
   TSCUtility
   Basics)
+target_link_libraries(PackageModel PRIVATE
+  SwiftSubprocess::Subprocess
+  SwiftSystem::SystemPackage)
 # NOTE(compnerd) workaround for CMake not setting up include flags yet
 set_target_properties(PackageModel PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_Swift_MODULE_DIRECTORY})

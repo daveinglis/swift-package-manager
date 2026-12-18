@@ -20,7 +20,6 @@ import Testing
 import Workspace
 import _InternalTestSupport
 
-import class Basics.AsyncProcess
 import struct SPMBuildCore.BuildSystemProvider
 import typealias SPMBuildCore.CLIArguments
 import class TSCBasic.BufferedOutputByteStream
@@ -835,7 +834,7 @@ struct PackageCommandTests {
                     let checkoutRepo = GitRepository(path: checkoutPath)
                     let checkoutTags = try await checkoutRepo.getTags()
                     #expect(checkoutTags == ["1.2.3"])
-                    _ = try checkoutRepo.revision(forTag: "1.2.3")
+                    _ = try await checkoutRepo.revision(forTag: "1.2.3")
                 }
 
                 // update and retag the dependency, and update.
@@ -847,7 +846,7 @@ struct PackageCommandTests {
                 try repo.tag(name: "1.2.4")
 
                 // we will validate it is there
-                let revision = try repo.revision(forTag: "1.2.4")
+                let revision = try await repo.revision(forTag: "1.2.4")
 
                 _ = try await execute(
                     ["update"],
@@ -1653,7 +1652,7 @@ struct PackageCommandTests {
         )
         func generateScriptDoesNotCreateScratchDirectory(mode: String) async throws {
             try await withTemporaryDirectory { temporaryDirectory in
-                let process = AsyncProcess(
+                let result = try await runProcess(
                     arguments: [
                         SwiftPM.Package.xctestBinaryPath.pathString,
                         "completion-tool",
@@ -1661,10 +1660,8 @@ struct PackageCommandTests {
                     ],
                     workingDirectory: temporaryDirectory
                 )
-                try process.launch()
-                let result = try await process.waitUntilExit()
 
-                #expect(result.exitStatus == .terminated(code: 0))
+                #expect(result.isSuccess)
                 #expect(!localFileSystem.exists(temporaryDirectory.appending(".build")))
             }
         }
@@ -3529,12 +3526,12 @@ struct PackageCommandTests {
                 )
             )
             // We should be able to see that modification now.
-            let processValue = try await AsyncProcess.checkNonZeroExit(arguments: exec)
+            let processValue = try await runProcessCheckingNonZeroExit(arguments: exec)
             #expect(processValue == "88888\(ProcessInfo.EOL)")
 
             // The branch of edited package should be the one we provided when putting it in edit mode.
             let editsRepo = GitRepository(path: editsPath)
-            #expect(try editsRepo.currentBranch() == "bugfix")
+            #expect(try await editsRepo.currentBranch() == "bugfix")
 
             // It shouldn't be possible to unedit right now because of uncommitted changes.
             do {
@@ -3922,7 +3919,7 @@ struct PackageCommandTests {
             let exec = [
                 binPath.appending("foo").pathString
             ]
-            let value = try await AsyncProcess.checkNonZeroExit(arguments: exec).spm_chomp()
+            let value = try await runProcessCheckingNonZeroExit(arguments: exec).spm_chomp()
             #expect(value == "\(5)")
 
 
@@ -4129,7 +4126,7 @@ struct PackageCommandTests {
                 try depGit.commit()
                 try depGit.tag(name: "1.0.0")
 
-                let initialRevision = try depGit.revision(forTag: "1.0.0")
+                let initialRevision = try await depGit.revision(forTag: "1.0.0")
                 let repositoryURL = packageDir.asURL.absoluteString
 
                 let clientDir = tmpPath.appending(components: "client")
@@ -4182,7 +4179,7 @@ struct PackageCommandTests {
                 try depGit.stageEverything()
                 try depGit.commit()
                 try depGit.tag(name: "1.0.1")
-                let updatedRevision = try depGit.revision(forTag: "1.0.1")
+                let updatedRevision = try await depGit.revision(forTag: "1.0.1")
 
                 // Require new version but re-use existing state that hasn't fetched the latest revision, yet.
                 do {

@@ -103,7 +103,7 @@ struct AppleSDKIntegrationTests {
             let objects = try await objectFiles(in: fixturePath.appending(".build"))
             try #require(!objects.isEmpty, "No object files were produced")
             for object in objects {
-                let buildVersion = try await AsyncProcess.checkNonZeroExit(
+                let buildVersion = try await runProcessCheckingNonZeroExit(
                     args: "/usr/bin/xcrun", "vtool", "-show-build", object.pathString
                 )
                 let platforms = Self.fields(named: "platform", in: buildVersion)
@@ -116,7 +116,7 @@ struct AppleSDKIntegrationTests {
 
     /// Returns all Mach-O object files in `directory`, excluding module caches.
     private static func objectFiles(in directory: AbsolutePath) async throws -> [AbsolutePath] {
-        let output = try await AsyncProcess.checkNonZeroExit(
+        let output = try await runProcessCheckingNonZeroExit(
             args: "/usr/bin/find", directory.pathString, "-name", "*.o", "-not", "-path", "*/ModuleCache/*"
         )
         return try output.split(whereSeparator: \.isNewline).map { try AbsolutePath(validating: String($0)) }

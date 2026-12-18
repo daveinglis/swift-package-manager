@@ -30,7 +30,9 @@ target_link_libraries(PackageLoading PUBLIC
 target_link_libraries(PackageLoading PUBLIC
   $<$<NOT:$<PLATFORM_ID:Darwin>>:Foundation>)
 target_link_libraries(PackageLoading PRIVATE
-  SourceControl)
+  SourceControl
+  SwiftSubprocess::Subprocess
+  SwiftSystem::SystemPackage)
 # NOTE(compnerd) workaround for CMake not setting up include flags yet
 set_target_properties(PackageLoading PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_Swift_MODULE_DIRECTORY})
