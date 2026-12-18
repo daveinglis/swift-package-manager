@@ -22,6 +22,9 @@ import _InternalTestSupport
 import Workspace
 import Testing
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 
 @Suite(
     .serializedIfOnWindows,
@@ -913,8 +916,8 @@ struct PluginTests {
 
     @Test(
         .bug("rdar://88792829"),
-        .requiresSwiftConcurrencySupport,
-        .disabled(if: ProcessInfo.hostOperatingSystem == .windows, "This hangs intermittently on windows in CI")
+        .bug("rdar://180494462"),
+        .requiresSwiftConcurrencySupport
     )
     func testCommandPluginCancellation() async throws {
         try await testWithTemporaryDirectory { (tmpPath: AbsolutePath) -> Void in
@@ -963,15 +966,58 @@ struct PluginTests {
                 string: """
                 import PackagePlugin
                 import Foundation
+                #if os(Windows)
+                import WinSDK
+                #endif
                 @main struct NeverendingPlugin: CommandPlugin {
                     func performCommand(
                         context: PluginContext,
                         arguments: [String]
                     ) throws {
-                        print("pid: \\(ProcessInfo.processInfo.processIdentifier)")
+                        #if os(Windows)
+                        var cmdLine = Array("cmd.exe /c ping -n 120 127.0.0.1 > nul".utf16) + [0]
+                        var startupInfo = STARTUPINFOW()
+                        startupInfo.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
+                        var processInfo = PROCESS_INFORMATION()
+                        let created = cmdLine.withUnsafeMutableBufferPointer { buf in
+                            CreateProcessW(
+                                nil,
+                                buf.baseAddress,
+                                nil,
+                                nil,
+                                false,
+                                0,
+                                nil,
+                                nil,
+                                &startupInfo,
+                                &processInfo
+                            )
+                        }
+                        guard created else {
+                            fatalError("CreateProcessW failed: \\(GetLastError())")
+                        }
+                        CloseHandle(processInfo.hThread)
+                        CloseHandle(processInfo.hProcess)
+                        let childPID = Int(processInfo.dwProcessId)
+                        #else
+                        var pid: pid_t = 0
+                        let argv: [UnsafeMutablePointer<CChar>?] = [
+                            strdup("/bin/sleep"),
+                            strdup("120"),
+                            nil
+                        ]
+                        defer { for ptr in argv { free(ptr) } }
+                        let rc = posix_spawn(&pid, "/bin/sleep", nil, nil, argv, nil)
+                        guard rc == 0 else {
+                            fatalError("posix_spawn failed: \\(rc)")
+                        }
+                        let childPID = Int(pid)
+                        #endif
+                        FileHandle.standardError.write(Data("child_pid: \\(childPID)\\n".utf8))
+                        FileHandle.standardError.write(Data("pid: \\(ProcessInfo.processInfo.processIdentifier)\\n".utf8))
                         while true {
                             Thread.sleep(forTimeInterval: 1.0)
-                            print("still here")
+                            FileHandle.standardError.write(Data("still here\\n".utf8))
                         }
                     }
                 }
@@ -1015,13 +1061,21 @@ struct PluginTests {
 
             // Set up a delegate to handle callbacks from the command plugin.  In particular we want to know the process identifier.
             let delegateQueue = DispatchQueue(label: "plugin-invocation")
+            let pidReady = AsyncStream<(pluginPID: Int, childPID: Int)>.makeStream()
             class PluginDelegate: PluginInvocationDelegate {
                 let delegateQueue: DispatchQueue
+                let pidContinuation: AsyncStream<(pluginPID: Int, childPID: Int)>.Continuation
                 var diagnostics: [Basics.Diagnostic] = []
                 var parsedProcessIdentifier: Int? = .none
+                var parsedChildProcessIdentifier: Int? = .none
+                var notifiedPIDs = false
 
-                init(delegateQueue: DispatchQueue) {
+                init(
+                    delegateQueue: DispatchQueue,
+                    pidContinuation: AsyncStream<(pluginPID: Int, childPID: Int)>.Continuation
+                ) {
                     self.delegateQueue = delegateQueue
+                    self.pidContinuation = pidContinuation
                 }
 
                 func pluginCompilationStarted(commandLine: [String], environment: [String: String]) {
@@ -1041,15 +1095,28 @@ struct PluginTests {
                         Basics.Diagnostic(severity: .info, message: String($0), metadata: .none)
                     })
 
-                    // If we don't already have the process identifier, we try to find it.
-                    if parsedProcessIdentifier == .none {
-                        func parseProcessIdentifier(_ string: String) -> Int? {
-                            guard let match = try? NSRegularExpression(pattern: "pid: (\\d+)", options: []).firstMatch(in: string, options: [], range: NSRange(location: 0, length: string.count)) else { return .none }
-                            // We have a match, so extract the process identifier.
-                            assert(match.numberOfRanges == 2)
-                            return Int((string as NSString).substring(with: match.range(at: 1)))
+                    func parseIdentifier(prefix: String, in string: String) -> Int? {
+                        guard let match = try? NSRegularExpression(pattern: "^\(prefix): (\\d+)$", options: []).firstMatch(
+                            in: string,
+                            options: [],
+                            range: NSRange(location: 0, length: string.count)
+                        ) else {
+                            return .none
                         }
-                        parsedProcessIdentifier = textlines.compactMap{ parseProcessIdentifier(String($0)) }.first
+                        assert(match.numberOfRanges == 2)
+                        return Int((string as NSString).substring(with: match.range(at: 1)))
+                    }
+
+                    if parsedChildProcessIdentifier == .none {
+                        parsedChildProcessIdentifier = textlines.compactMap { parseIdentifier(prefix: "child_pid", in: String($0)) }.first
+                    }
+                    if parsedProcessIdentifier == .none {
+                        parsedProcessIdentifier = textlines.compactMap { parseIdentifier(prefix: "pid", in: String($0)) }.first
+                    }
+                    if !notifiedPIDs, let pluginPID = parsedProcessIdentifier, let childPID = parsedChildProcessIdentifier {
+                        notifiedPIDs = true
+                        pidContinuation.yield((pluginPID: pluginPID, childPID: childPID))
+                        pidContinuation.finish()
                     }
                 }
 
@@ -1072,9 +1139,10 @@ struct PluginTests {
             let scriptRunner = DefaultPluginScriptRunner(
                 fileSystem: localFileSystem,
                 cacheDir: pluginDir.appending("cache"),
-                toolchain: try UserToolchain.default
+                toolchain: try UserToolchain.default,
+                enableSandbox: false
             )
-            let delegate = PluginDelegate(delegateQueue: delegateQueue)
+            let delegate = PluginDelegate(delegateQueue: delegateQueue, pidContinuation: pidReady.continuation)
             // Use a task with timeout to test cancellation
             let pluginTask = Task {
                 try await withTaskCancellationHandler {
@@ -1099,57 +1167,60 @@ struct PluginTests {
                         delegate: delegate
                     )
                 } onCancel: {
-                    do {
-                        try scriptRunner.cancel(deadline: .now() + .seconds(5))
-                    } catch {
-                        Issue.record("Cancelling script runner should not fail: \(error)")
+                    DispatchQueue.global().async {
+                        try? scriptRunner.cancel(deadline: .now() + .seconds(15))
                     }
                 }
             }
 
-            // Wait for the plugin to start and get its PID
-            try await Task.sleep(nanoseconds: UInt64(DispatchTimeInterval.seconds(3).nanoseconds()!))
-
-            // At this point we should have parsed out the process identifier. But it's possible we don't always — this is being investigated in rdar://88792829.
-            var pid: Int? = .none
-            delegateQueue.sync {
-                pid = delegate.parsedProcessIdentifier
+            // Wait for the plugin to compile, start, and emit both its PID and its child's PID.
+            var receivedPIDs: (pluginPID: Int, childPID: Int)? = nil
+            for await pids in pidReady.stream {
+                receivedPIDs = pids
+                break
             }
-            guard let pid = pid else {
-                pluginTask.cancel()
-                print("skipping test because no pid was received from the plugin; being investigated as rdar://88792829\n\(delegate.diagnostics.description)")
-                return
+            let (pid, childPID) = try #require(
+                receivedPIDs,
+                " did not receive PIDs from plugin: \(delegate.diagnostics.description)"
+            )
+
+            func isProcessRunning(_ targetPID: Int) -> Bool {
+                #if os(Windows)
+                guard let handle = OpenProcess(DWORD(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION), false, DWORD(targetPID)) else {
+                    return false
+                }
+                defer { CloseHandle(handle) }
+                return WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
+                #else
+                return kill(pid_t(targetPID), 0) == 0
+                #endif
             }
 
-            // Check that it's running (we do this by asking for its priority — this only works on some platforms).
-            #if os(macOS)
-            errno = 0
-            getpriority(Int32(PRIO_PROCESS), UInt32(pid))
-            #expect(errno == 0, "unexpectedly got errno \(errno) when trying to check process \(pid)")
-            #endif
+            // Check that both the plugin and its child process are running before cancellation.
+            #expect(isProcessRunning(pid), "expected plugin process \(pid) to be running")
+            #expect(isProcessRunning(childPID), "expected plugin child process \(childPID) to be running")
 
-            // Cancel the plugin task
+            // Cancel the plugin task and wait for cancellation + process group teardown to complete.
             pluginTask.cancel()
-
-            // Wait a bit for cancellation to propagate
-            try await Task.sleep(nanoseconds: UInt64(DispatchTimeInterval.milliseconds(500).nanoseconds()!))
-
-            // Check that it's no longer running (we do this by asking for its priority — this only works on some platforms).
-            #if os(macOS)
-            errno = 0
-            getpriority(Int32(PRIO_PROCESS), UInt32(pid))
-            #expect(errno == ESRCH, "unexpectedly got errno \(errno) when trying to check process \(pid)")
-            #endif
-
-            // Ensure the task was actually cancelled
             do {
                 _ = try await pluginTask.value
                 Issue.record("Plugin task should have been cancelled")
-            } catch is CancellationError {
+            } catch is Basics.CancellationError, is _Concurrency.CancellationError {
                 // Expected - task was cancelled
             } catch {
                 // Also acceptable - plugin may have been terminated
             }
+
+            // Both the plugin executable and the child process it spawned must be terminated.
+            // Poll briefly for the kernel to finish reaping the child process after group/job termination.
+            for _ in 0..<20 {
+                if !isProcessRunning(pid) && !isProcessRunning(childPID) {
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(!isProcessRunning(pid), "expected plugin process \(pid) to be terminated after cancellation")
+            #expect(!isProcessRunning(childPID), "expected plugin child process \(childPID) to be terminated after cancellation")
         }
     }
 

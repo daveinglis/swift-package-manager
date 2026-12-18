@@ -577,7 +577,19 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
                             }
                         }
 
-                        try await group.waitForAll()
+                        try await withTaskCancellationHandler {
+                            try await group.waitForAll()
+                        } onCancel: {
+                            group.cancelAll()
+                        }
+                        if Task.isCancelled {
+                            #if os(Windows)
+                            try? execution.terminate(withExitCode: 0, toProcessGroup: true)
+                            #else
+                            try? execution.send(signal: .kill, toProcessGroup: true)
+                            #endif
+                            throw _Concurrency.CancellationError()
+                        }
                     }
                 }
                 return outcome.terminationStatus
@@ -763,7 +775,7 @@ extension Subprocess.PlatformOptions {
         options.createProcessGroup = true
         options.teardownSequence = [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: gracePeriod)]
         #else
-        options.processGroupID = 0
+        options.createSession = true
         options.teardownSequence = [
             .send(signal: .interrupt, toProcessGroup: true, allowedDurationToNextStep: gracePeriod),
         ]

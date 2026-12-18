@@ -1828,7 +1828,7 @@ extension PlatformOptions {
         options.createProcessGroup = true
         options.teardownSequence = [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .seconds(2))]
         #else
-        options.processGroupID = 0
+        options.createSession = true
         options.teardownSequence = [
             .send(signal: .interrupt, toProcessGroup: true, allowedDurationToNextStep: .seconds(2)),
         ]
