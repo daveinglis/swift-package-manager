@@ -849,32 +849,19 @@ public final class ManifestLoader: ManifestLoaderProtocol {
                     uniquingKeysWith: { _, last in last }
                 )
             )
-            let compilerCommandLine = cmd
-            let runCompiler: @Sendable () async throws -> (output: [UInt8], error: [UInt8], status: TerminationStatus) = {
-                let result = try await Subprocess.run(
-                    .path(FilePath(compilerCommandLine[0])),
-                    arguments: Subprocess.Arguments(Array(compilerCommandLine.dropFirst())),
+            let compilerStatus: TerminationStatus
+            do {
+                let compilerResult = try await Subprocess.run(
+                    .path(FilePath(cmd[0])),
+                    arguments: Subprocess.Arguments(Array(cmd.dropFirst())),
                     environment: compilerEnvironment,
                     output: .bytes(limit: .max),
                     error: .bytes(limit: .max)
                 )
-                return (result.standardOutput, result.standardError, result.terminationStatus)
-            }
-            let compilation: (output: [UInt8], error: [UInt8], status: TerminationStatus)
-            do {
-                #if os(Windows)
-                // Cancelling the calling task would make Subprocess force-terminate the compiler. On Windows a compiler
-                // terminated while it builds an implicit module leaves the module's lock file behind, and LLVM's
-                // `LockFileManager` can't tell that the lock's owner has exited, so every later compiler that needs the module
-                // waits for the lock to time out. Run the compiler detached from the caller's cancellation instead, and let it
-                // finish.
-                compilation = try await Task.detached(operation: runCompiler).value
-                #else
-                compilation = try await runCompiler()
-                #endif
+                compilerStatus = compilerResult.terminationStatus
                 evaluationResult.compilerOutput = (
-                    String(decoding: compilation.output, as: UTF8.self) +
-                    String(decoding: compilation.error, as: UTF8.self)
+                    String(decoding: compilerResult.standardOutput, as: UTF8.self) +
+                    String(decoding: compilerResult.standardError, as: UTF8.self)
                 ).spm_chuzzle()
             } catch {
                 delegateQueue?.async { [delegate = self.delegate] in
@@ -898,9 +885,9 @@ public final class ManifestLoader: ManifestLoaderProtocol {
             }
 
             // Return now if there was a compilation error.
-            if !compilation.status.isSuccess {
+            if !compilerStatus.isSuccess {
                 // If there's compiler output, it's a format error. Otherwise, maybe something else went wrong.
-                evaluationResult.errorOutput = evaluationResult.compilerOutput ?? "Manifest compilation failed with exit status \(compilation.status)"
+                evaluationResult.errorOutput = evaluationResult.compilerOutput ?? "Manifest compilation failed with exit status \(compilerStatus)"
                 return evaluationResult // Return the result containing the error output
             }
 

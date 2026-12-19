@@ -388,37 +388,22 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
         }
 
         // Now invoke the compiler.
-        let compilerEnvironment = Subprocess.Environment.custom(filtering: environment)
-        let compilerCommandLine = commandLine
-        let runCompiler: @Sendable () async throws -> (output: [UInt8], error: [UInt8], status: TerminationStatus) = {
-            let result = try await Subprocess.run(
-                .path(FilePath(compilerCommandLine[0])),
-                arguments: Subprocess.Arguments(Array(compilerCommandLine.dropFirst())),
-                environment: compilerEnvironment,
-                output: .bytes(limit: .max),
-                error: .bytes(limit: .max)
-            )
-            return (result.standardOutput, result.standardError, result.terminationStatus)
-        }
-        #if os(Windows)
-        // Cancelling the calling task would make Subprocess force-terminate the compiler. On Windows a compiler
-        // terminated while it builds an implicit module leaves the module's lock file behind, and LLVM's
-        // `LockFileManager` can't tell that the lock's owner has exited, so every later compiler that needs the module
-        // waits for the lock to time out. Run the compiler detached from the caller's cancellation instead, and let it
-        // finish.
-        let compilation = try await Task.detached(operation: runCompiler).value
-        #else
-        let compilation = try await runCompiler()
-        #endif
+        let compilation = try await Subprocess.run(
+            .path(FilePath(commandLine[0])),
+            arguments: Subprocess.Arguments(Array(commandLine.dropFirst())),
+            environment: .custom(filtering: environment),
+            output: .bytes(limit: .max),
+            error: .bytes(limit: .max)
+        )
 
         // Always show compiler output on failure, but only show successful
         // compiler output at verbose log levels.
-        let compilerOutput = String(decoding: compilation.output, as: UTF8.self)
-            + String(decoding: compilation.error, as: UTF8.self)
+        let compilerOutput = String(decoding: compilation.standardOutput, as: UTF8.self)
+            + String(decoding: compilation.standardError, as: UTF8.self)
         if !compilerOutput.isEmpty {
             observabilityScope.print(
                 compilerOutput,
-                condition: compilation.status.isSuccess
+                condition: compilation.terminationStatus.isSuccess
                     ? .onlyWhenVerbose
                     : .always
             )
@@ -430,7 +415,7 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
             environment: toolchain.swiftCompilerEnvironment.cachable,
             inputHash: compilerInputHash,
             output: compilerOutput,
-            result: .init(compilation.status))
+            result: .init(compilation.terminationStatus))
         do {
             try JSONEncoder.makeWithDefaults().encode(path: stateFilePath, fileSystem: self.fileSystem, newCompilationState)
         }
@@ -522,7 +507,7 @@ public struct DefaultPluginScriptRunner: PluginScriptRunner, Cancellable {
                     arguments: Subprocess.Arguments(Array(command.dropFirst())),
                     environment: subprocessEnvironment,
                     workingDirectory: FilePath(workingDirectory.pathString),
-                    platformOptions: .cancellablePluginRun,
+                    platformOptions: .cancellable,
                     input: .inputWriter,
                     output: .sequence,
                     error: .sequence
@@ -764,37 +749,19 @@ extension Subprocess.PlatformOptions {
     /// the tools a plugin started) survive, and the child gets no chance to clean up. This puts the child in its own
     /// process group and tears the whole group down gracefully before force-terminating it.
     ///
-    /// - Parameter gracePeriod: How long each graceful step waits for the process to exit before moving on to the next
-    ///   step and, finally, force-terminating the whole group.
-    ///
     /// Keep in sync with the copies in `Basics/Concurrency/CancellablePlatformOptions.swift` and
     /// `SwiftTestCommand.swift`.
-    static func cancellable(gracePeriod: Duration = .seconds(2)) -> Self {
+    static var cancellable: Self {
         var options = Self()
         #if os(Windows)
         options.createProcessGroup = true
-        options.teardownSequence = [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: gracePeriod)]
+        options.teardownSequence = [.gracefulShutDown(toProcessGroup: true, allowedDurationToNextStep: .seconds(2))]
         #else
         options.createSession = true
         options.teardownSequence = [
-            .send(signal: .interrupt, toProcessGroup: true, allowedDurationToNextStep: gracePeriod),
+            .send(signal: .interrupt, toProcessGroup: true, allowedDurationToNextStep: .seconds(2)),
         ]
         #endif
         return options
-    }
-
-    /// Options for running a plugin.
-    ///
-    /// A plugin can run builds, so its descendants may be compilers. On Windows, force-terminating a compiler that is
-    /// building an implicit module leaves the module's lock file behind, and because LLVM's `LockFileManager` can't tell
-    /// that the lock's owner has exited there, every later compiler that needs the module waits for the lock to time
-    /// out. So on Windows the graceful steps (which end with `CTRL_BREAK_EVENT` to the plugin's process group) get long
-    /// enough to let those compilers exit on their own before the group is force-terminated.
-    static var cancellablePluginRun: Self {
-        #if os(Windows)
-        return cancellable(gracePeriod: .seconds(5))
-        #else
-        return cancellable()
-        #endif
     }
 }
